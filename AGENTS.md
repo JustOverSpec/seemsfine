@@ -4,7 +4,11 @@ SeemsFine is an agent-first framework for building web applications. The goal is
 
 ## Migrating from Hedra
 
-Before porting a feature, inspect the relevant source, tests and examples under `~/projects/authski/.archive/hedra/`. Use them to understand the behaviour and edge cases. Follow current SeemsFine requirements where they differ. For deployment, support only Solo (one tenant) and Multi (multiple tenants).
+Before porting a feature, inspect the relevant source, tests and examples under `~/projects/authski/.archive/hedra/`. Follow Hedra's directory layout, naming conventions, public APIs, usage patterns and behaviour by default. Mirror its examples and tests, including relevant edge cases.
+
+Have `SeemsFine` extend `Hono` directly so callers can use the inherited Hono API on the app itself.
+
+Current SeemsFine requirements take precedence. Briefly explain meaningful departures from Hedra. For deployment, support only Solo (one tenant) and Multi (multiple tenants).
 
 Treat all of `~/projects/authski/.archive/` as read-only. Leave it in place. Never edit, move or delete archived files or run commands that write there. Install dependencies, build and test only in the SeemsFine checkout.
 
