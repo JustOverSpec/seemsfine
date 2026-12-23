@@ -93,7 +93,7 @@ Especially when the person making the decision is a language model with three hu
 
 ## Contributing
 
-Read the [coding standards](CODING_STANDARDS.md) before writing or reviewing code.
+Start with [Contributing to SeemsFine](CONTRIBUTING.md) for how to propose, build, test and review a change. The [coding standards](CODING_STANDARDS.md) cover SeemsFine's conventions.
 
 ## Is it production-ready?
 

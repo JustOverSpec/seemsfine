@@ -2,7 +2,7 @@
 
 SeemsFine is an agent-first framework for building web applications. The goal is to migrate Hedra's core behaviour into this repository while making good defaults easy to use. See [README.md](README.md) for the current product direction.
 
-Before writing or reviewing code, read the [coding standards](CODING_STANDARDS.md).
+Before designing, writing or reviewing code, read both [CONTRIBUTING.md](CONTRIBUTING.md), for how to propose, build, test and review a change, and [CODING_STANDARDS.md](CODING_STANDARDS.md), for SeemsFine's conventions.
 
 ## Migrating from Hedra
 

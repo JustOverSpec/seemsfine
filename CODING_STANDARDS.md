@@ -1,5 +1,7 @@
 # SeemsFine coding standards
 
+These are the conventions specific to SeemsFine. See [Contributing to SeemsFine](CONTRIBUTING.md) for how to propose, build, test and review a change.
+
 ## Naming
 
 | Use | Convention | Example |
@@ -24,8 +26,6 @@ Read the environment in `FineConfig`. Validate settings and freeze the shared `c
 
 Use strict TypeScript, indent with two spaces, use single quotes and target 120 columns. Omit optional semicolons. Separate type imports from value imports and put types first in each group. Group runtime and Hono imports, other packages, then local modules.
 
-## Tests and checks
+## Tests
 
-Mirror `src/` under `tests/`. Test one behavior at a time through a public API. Start with a failing test, then make it pass. Exercise example routes with `app.request()` and cover invalid settings at startup.
-
-Run `bun run check` from the repository root. TypeScript, Biome and the Bun tests must all pass.
+Follow the [testing rules](CONTRIBUTING.md#test-behavior-through-public-apis) and [run the checks](CONTRIBUTING.md#run-the-checks). Mirror `src/` under `tests/`. Exercise example routes with `app.request()` and cover invalid settings at startup.
