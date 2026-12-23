@@ -91,6 +91,10 @@ It might even be you.
 
 Especially when the person making the decision is a language model with three hundred tokens left.
 
+## Contributing
+
+Read the [coding standards](CODING_STANDARDS.md) before writing or reviewing code.
+
 ## Is it production-ready?
 
 Still in development.

@@ -1,0 +1,25 @@
+{
+  "name": "seemsfine",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/server/index.ts",
+    "./config": "./src/server/config/index.ts"
+  },
+  "scripts": {
+    "start": "bun examples/01-hello-world.ts",
+    "test": "bun test",
+    "fmt": "biome check --write .",
+    "check": "tsc --noEmit && biome check . && bun test"
+  },
+  "dependencies": {
+    "hono": "4.13.18",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@biomejs/runtime": "2.6.12",
+    "@types/bun": "1.4.3",
+    "typescript": "7.0.2"
+  }
+}
