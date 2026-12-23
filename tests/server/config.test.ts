@@ -23,3 +23,27 @@ test('loading the example rejects an unsupported environment before serving requ
   expect(result.exitCode).not.toBe(0)
   expect(result.stderr.toString()).toContain('FINE_DEPLOYMENT_MODE')
 })
+
+test('the server listens on all IPv4 interfaces and port 3000 by default', () => {
+  const config = new FineConfig({})
+
+  expect(config.serverListenIp).toBe('0.0.0.0')
+  expect(config.serverListenPort).toBe(3000)
+})
+
+test.each(['127.0.0.1', '::1'])('the server accepts %s and a numeric port override', (ip) => {
+  const config = new FineConfig({ FINE_SERVER_LISTEN_IP: ip, FINE_SERVER_LISTEN_PORT: ' 8081 ' })
+
+  expect(config.serverListenIp).toBe(ip)
+  expect(config.serverListenPort).toBe(8081)
+})
+
+test.each([
+  ['FINE_SERVER_LISTEN_IP', 'localhost'],
+  ['FINE_SERVER_LISTEN_PORT', '0'],
+  ['FINE_SERVER_LISTEN_PORT', '65536'],
+  ['FINE_SERVER_LISTEN_PORT', '3000.5'],
+  ['FINE_SERVER_LISTEN_PORT', 'not-a-number'],
+])('invalid %s value %s fails at startup', (key, value) => {
+  expect(() => new FineConfig({ [key]: value })).toThrow(key)
+})
