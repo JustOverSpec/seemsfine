@@ -171,6 +171,8 @@ test('query validation identifies the original parameter without exposing its va
     ['page[number]=NaN', 'invalid page', 'page[number]'],
     ['page[size]=', 'invalid page', 'page[size]'],
     ['filter[total]=1&filter[total]=2', 'repeated query parameter', 'filter[total]'],
+    ['filter[total]=bad&sort=missing&filter[total]=2', 'repeated query parameter', 'filter[total]'],
+    ['filter[total]=bad&sort=name&sort=total', 'invalid filter value', 'filter[total]'],
   ] as const) {
     const response = await app.request(`/orders?${query}`)
 

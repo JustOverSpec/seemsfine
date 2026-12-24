@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
-import type { ListFilter, ListSort } from '#models'
+import type { ListFilter, ListSort, QueryParams } from '#models'
 import { InputValidationError } from '#errors'
-import { QueryParams } from '#models'
+import { PaginationParams } from '#models'
 
 type JsonSchema = z.core.JSONSchema.BaseSchema
 
@@ -65,18 +65,19 @@ function filterValue(type: 'string' | 'number' | 'boolean', text: string) {
 
 /** Reads the fields to sort by. Naming each only once also keeps the number of terms within what SQLite accepts. */
 function sortTerms(text: string, fields: ComparableFields): ListSort[] {
-  const terms = text.split(',').map((term) => {
+  const seen = new Set<string>()
+
+  return text.split(',').map((term) => {
     const descending = term.startsWith('-')
+    const field = descending ? term.slice(1) : term
 
-    return { field: descending ? term.slice(1) : term, descending }
+    if (!fields.has(field) || seen.has(field)) {
+      throw new InputValidationError(422, 'sort must list supported fields, each only once', 'sort')
+    }
+    seen.add(field)
+
+    return { field, descending }
   })
-  const names = new Set(terms.map(({ field }) => field))
-
-  if (names.size !== terms.length || terms.some(({ field }) => !fields.has(field))) {
-    throw new InputValidationError(422, 'sort must list supported fields, each only once', 'sort')
-  }
-
-  return terms
 }
 
 /**
@@ -84,13 +85,18 @@ function sortTerms(text: string, fields: ComparableFields): ListSort[] {
  * before a bracket, so an unsupported one is an error: ignoring it would answer a different question.
  * Other names belong to the app.
  */
-export function readListQuery(query: URLSearchParams, fields: ComparableFields) {
+export function readListQuery(query: URLSearchParams, fields: ComparableFields): QueryParams {
+  const params = new Map<string, string | undefined>()
   const filters: ListFilter[] = []
   let sort: ListSort[] = []
 
+  // Mark duplicates with undefined to reject them at their first position, before checking their value.
   for (const [name, text] of query) {
-    if (!/^(page|filter|sort)($|\[)/.test(name)) continue
-    if (query.getAll(name).length > 1) throw new InputValidationError(422, 'repeated query parameter', name)
+    if (/^(page|filter|sort)($|\[)/.test(name)) params.set(name, params.has(name) ? undefined : text)
+  }
+
+  for (const [name, text] of params) {
+    if (text === undefined) throw new InputValidationError(422, 'repeated query parameter', name)
     if (name === 'page[number]' || name === 'page[size]') continue
 
     if (name === 'sort') {
@@ -110,9 +116,8 @@ export function readListQuery(query: URLSearchParams, fields: ComparableFields) 
     filters.push({ field, value })
   }
 
-  const number = query.get('page[number]') ?? undefined
-  const size = query.get('page[size]') ?? undefined
-  const result = QueryParams.safeParse({ page: { number, size }, filters, sort })
+  const page = { number: params.get('page[number]'), size: params.get('page[size]') }
+  const result = PaginationParams.safeParse({ page })
 
   if (!result.success) {
     const field = result.error.issues[0]?.path[1]
@@ -120,5 +125,5 @@ export function readListQuery(query: URLSearchParams, fields: ComparableFields) 
     throw new InputValidationError(422, 'invalid page', `page[${String(field)}]`)
   }
 
-  return result.data
+  return { page: result.data.page, filters, sort }
 }
