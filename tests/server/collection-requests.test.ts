@@ -1,14 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test'
 import { z } from 'zod'
 
-import type { ResourceOptions } from '#server'
+import type { CollectionAction, RegistrationOptions } from '#server'
 import { SqliteDatastore } from '#datastores'
 import { JsonApiErrorResponse, JsonApiListResponse, JsonApiResponse } from '#models'
-import { FineServer } from '#server'
+import { Collection, FineServer } from '#server'
 import { Order } from '../../examples/06-data-models.ts'
 
 /** Open a fresh orders collection with the supplied HTTP policy. */
-async function serve(options?: ResourceOptions) {
+async function serve(options?: RegistrationOptions) {
   const datastore = new SqliteDatastore(':memory:')
   const app = new FineServer({ datastore })
 
@@ -16,17 +16,16 @@ async function serve(options?: ResourceOptions) {
     await app.close()
     await datastore.close()
   })
-  const orders = app.resource('orders', Order, options)
-
+  app.register(new Collection({ name: 'orders', schema: Order }), options)
   await app.open()
 
-  return { app, orders }
+  return app
 }
 
 test.each([{}, { authorize: async () => false }, { authorize: () => 'yes' as never }])(
   'every action requires explicit permission before examining the request',
   async (options) => {
-    const { app } = await serve(options)
+    const app = await serve(options)
 
     for (const [method, path] of [
       ['POST', '/orders'],
@@ -44,22 +43,47 @@ test.each([{}, { authorize: async () => false }, { authorize: () => 'yes' as nev
 
 const order = { name: 'First order', reference: '  A123 ', total: 5 }
 
-test('an authorized POST persists parsed data for programmatic use', async () => {
-  const { app, orders } = await serve({
-    authorize: async (c, action) => action === 'create' && c.req.path === '/orders',
-  })
-  const response = await app.request('/orders', { method: 'POST', body: JSON.stringify(order) })
+/** Seed an order through the authorized collection and return its public representation. */
+async function createOrder(app: FineServer, input: unknown = order) {
+  const response = await app.request('/orders', { method: 'POST', body: JSON.stringify(input) })
 
   expect(response.status).toBe(201)
-  const { data } = JsonApiResponse.extend({ data: Order }).parse(await response.json())
 
-  expect(data).toMatchObject({ ...order, reference: 'A123', quantity: 1 })
-  expect(await orders.get(data.id)).toEqual(data)
+  return JsonApiResponse.extend({ data: Order }).parse(await response.json()).data
+}
+
+test('each route asks permission for its own action', async () => {
+  const actions: CollectionAction[] = []
+  const app = await serve({
+    authorize: (_, action) => {
+      actions.push(action)
+
+      return false
+    },
+  })
+
+  await app.request('/orders', { method: 'POST' })
+  await app.request('/orders')
+  await app.request('/orders/123')
+  await app.request('/orders/123', { method: 'PATCH' })
+  await app.request('/orders/123', { method: 'DELETE' })
+  expect(actions).toEqual(['create', 'list', 'read', 'update', 'delete'])
 })
 
-test('GET reads a programmatically created order by ID and hides missing records', async () => {
-  const { app, orders } = await serve({ authorize: (_, action) => action === 'read' })
-  const created = await orders.create(order)
+test('an authorized POST returns parsed fields and matching managed timestamps', async () => {
+  const app = await serve({
+    authorize: async (c, action) => action === 'create' && c.req.path === '/orders',
+  })
+  const data = await createOrder(app)
+
+  expect(data).toMatchObject({ ...order, reference: 'A123', quantity: 1 })
+  expect(data.updatedAt).toBe(data.createdAt)
+  expect((await app.request(`/orders/${data.id}`)).status).toBe(403)
+})
+
+test('GET reads a persisted order by ID and hides missing records', async () => {
+  const app = await serve({ authorize: (_, action) => action === 'create' || action === 'read' })
+  const created = await createOrder(app)
   const response = await app.request(`/orders/${created.id}`)
 
   expect(response.status).toBe(200)
@@ -68,34 +92,36 @@ test('GET reads a programmatically created order by ID and hides missing records
 })
 
 test('DELETE returns an empty 204 once, then 404', async () => {
-  const { app, orders } = await serve({ authorize: (_, action) => action === 'delete' })
-  const { id } = await orders.create(order)
+  const app = await serve({ authorize: (_, action) => action === 'create' || action === 'delete' || action === 'read' })
+  const { id } = await createOrder(app)
   const path = `/orders/${id}`
   const deleted = await app.request(path, { method: 'DELETE' })
 
   expect(deleted.status).toBe(204)
   expect(await deleted.text()).toBe('')
   expect((await app.request(path, { method: 'DELETE' })).status).toBe(404)
+  expect((await app.request(path)).status).toBe(404)
+  expect((await createOrder(app)).id).not.toBe(id)
 })
 
 test('PATCH validates and persists a partial update', async () => {
-  const { app, orders } = await serve({ authorize: (_, action) => action === 'update' })
-  const created = await orders.create(order)
+  const app = await serve({ authorize: (_, action) => action === 'create' || action === 'update' || action === 'read' })
+  const created = await createOrder(app)
   const response = await app.request(`/orders/${created.id}`, { method: 'PATCH', body: '{"quantity":3}' })
 
   expect(response.status).toBe(200)
-  const updated = await orders.get(created.id)
+  const { data: updated } = JsonApiResponse.extend({ data: Order }).parse(await response.json())
 
   expect(updated).toEqual({ ...created, quantity: 3, updatedAt: expect.any(String) })
-  expect(await response.json()).toEqual({ data: updated })
+  expect(await (await app.request(`/orders/${created.id}`)).json()).toEqual({ data: updated })
 })
 
 test('list links preserve typed filters, descending sort and page size across requests', async () => {
-  const { app, orders } = await serve({ authorize: (_, action) => action === 'list' })
-  const first = await orders.create(order)
-  const second = await orders.create({ ...order, reference: 'B123', total: 10 })
+  const app = await serve({ authorize: (_, action) => action === 'create' || action === 'list' })
+  const first = await createOrder(app)
+  const second = await createOrder(app, { ...order, reference: 'B123', total: 10 })
 
-  await orders.create({ ...order, reference: 'C123', total: 20, quantity: 2 })
+  await createOrder(app, { ...order, reference: 'C123', total: 20, quantity: 2 })
   const response = await app.request('/orders?filter[quantity]=1&sort=-total&page[size]=1')
 
   expect(response.status).toBe(200)
@@ -118,7 +144,7 @@ test('list links preserve typed filters, descending sort and page size across re
 })
 
 test('page links preserve repeated application parameters and lead back from pages past the end', async () => {
-  const { app, orders } = await serve({ authorize: () => true })
+  const app = await serve({ authorize: () => true })
   const path = '/orders?tag=a&tag=b%26c&page[number]=3'
   const empty = JsonApiListResponse.parse(await (await app.request(path)).json())
 
@@ -131,7 +157,7 @@ test('page links preserve repeated application parameters and lead back from pag
   })
   expect(empty.links.prev).toBeNull()
   expect(empty.links.last).toBe('/orders?tag=a&tag=b%26c&page%5Bnumber%5D=1&page%5Bsize%5D=20')
-  const created = await orders.create(order)
+  const created = await createOrder(app)
   const page = JsonApiListResponse.parse(await (await app.request(path)).json())
 
   expect(page.links.prev).toBe(empty.links.last)
@@ -139,7 +165,7 @@ test('page links preserve repeated application parameters and lead back from pag
 })
 
 test('query validation identifies the original parameter without exposing its value', async () => {
-  const { app } = await serve({ authorize: () => true })
+  const app = await serve({ authorize: () => true })
 
   for (const [query, title, detail] of [
     ['page[number]=NaN', 'invalid page', 'page[number]'],
@@ -154,7 +180,7 @@ test('query validation identifies the original parameter without exposing its va
 })
 
 test('list validates reserved query parameters and page boundaries', async () => {
-  const { app } = await serve({ authorize: () => true })
+  const app = await serve({ authorize: () => true })
 
   for (const query of [
     'page[number]=0',
@@ -182,8 +208,8 @@ test('list validates reserved query parameters and page boundaries', async () =>
 })
 
 test('bad JSON, invalid fields and conflicts leave the original order unchanged', async () => {
-  const { app, orders } = await serve({ authorize: () => true })
-  const created = await orders.create(order)
+  const app = await serve({ authorize: () => true })
+  const created = await createOrder(app)
 
   for (const [method, path] of [
     ['POST', '/orders'],
@@ -197,14 +223,26 @@ test('bad JSON, invalid fields and conflicts leave the original order unchanged'
       expect((await app.request(path, { method, body })).status).toBe(422)
     }
   }
+
+  for (const input of [
+    { name: 'First order', reference: 'A123' },
+    { ...order, createdAt: null },
+    { ...order, updatedAt: null },
+    { ...order, ['__proto__']: true },
+    null,
+    [],
+  ]) {
+    expect((await app.request('/orders', { method: 'POST', body: JSON.stringify(input) })).status).toBe(422)
+  }
   const duplicate = await app.request('/orders', { method: 'POST', body: JSON.stringify(order) })
 
   expect(duplicate.status).toBe(409)
-  expect(await orders.get(created.id)).toEqual(created)
+  expect(await duplicate.json()).toMatchObject({ errors: [{ detail: 'reference' }] })
+  expect(await (await app.request(`/orders/${created.id}`)).json()).toEqual({ data: created })
 })
 
 test('IDs that cannot exist in the datastore are treated as missing', async () => {
-  const { app } = await serve({ authorize: () => true })
+  const app = await serve({ authorize: () => true })
 
   for (const id of ['%20', 'order%00id']) {
     for (const method of ['GET', 'PATCH', 'DELETE']) {
@@ -227,7 +265,7 @@ test.each([
       nested: z.object({ code: z.string().transform(Number) }).optional(),
     }).refine(async (value) => value.quantity <= value.limit)
 
-    app.resource('orders', schema, { authorize: () => true })
+    app.register(new Collection({ name: 'orders', schema }), { authorize: () => true })
     await app.open()
     const datastore = app.datastore
 

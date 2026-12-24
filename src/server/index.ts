@@ -7,9 +7,8 @@ export type {
   RequestVariables,
   ServerEnv,
 } from '#middleware'
-export type { ResourceAction, ResourceOptions } from './application-resource.ts'
-export type { CollectionOptions } from './collection.ts'
-export type { FineResource, ResourceModel } from './resource.ts'
+export type { CollectionOptions, ResourceModel } from './collection.ts'
+export type { CollectionAction, RegistrationOptions } from './server.ts'
 export { config, FineConfig } from '#config'
 export * from '#errors'
 export { parseJson } from '#web'

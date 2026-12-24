@@ -44,7 +44,7 @@ The decidedly unglamorous things that make good applications good.
 | [Deployment modes](examples/04-deployment-modes.ts) | Solo for one tenant. Multi for multiple tenants. |
 | [Databases](examples/05-database-connectivity.ts) | SQLite connections and tenant-scoped storage. |
 | [Data models](examples/06-data-models.ts) | Define and validate records with Zod. |
-| [Persistence](examples/07-model-persistence.ts) | Register a model with `app.resource()` to get HTTP routes for creating, listing, reading, updating and deleting records. |
+| [Persistence](examples/07-model-persistence.ts) | Register a collection with `app.register()` to get HTTP routes for creating, listing, reading, updating and deleting records. |
 
 **Planned features** include user accounts, authentication, password hashing, session management and CSRF protection.
 
@@ -87,9 +87,11 @@ It would be nice if all three agreed.
 
 SeemsFine is HTTP-first. People, applications and agents can use the same HTTP API. Today you can define a model with Zod and serve it with Hono. Even code running in the same process can call `app.request()` and go through the same middleware and routes without opening a network connection.
 
-### Where we're headed
+### Collections
 
-We want you to describe what a booking looks like in a resource schema and declare a collection of bookings. SeemsFine would supply the standard routes and validation by default. You'd override the parts that make your application yours.
+Describe a booking with a Zod resource schema and declare a collection of bookings. Register it with `app.register(bookings, { authorize })` before opening the server. SeemsFine supplies the standard routes and validation. Each action is denied unless your authorization policy explicitly allows it.
+
+You can override the collection path, validators and controller.
 
 For instance, you probably have an opinion about how late someone can cancel a haircut. You probably don't have one about how to build the link to the next page of bookings.
 

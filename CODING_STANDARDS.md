@@ -42,7 +42,7 @@ Export the schema and its inferred type under the same name, as in [the Order ex
 4. Authorize each action explicitly and deny access by default. Resolving a domain identifies where the request belongs and grants no permissions. In Multi, derive tenant scope from the trusted domain and reject tenant operations without a valid tenant ID. Never accept tenant ownership from the request body or fall back to unscoped access.
 5. In `src/controllers/controller.ts`, have `Controller` validate inputs, perform CRUD through the datastore and filter output consistently for individual records and lists. Expose only permitted fields and avoid reapplying transforms to stored values.
 
-**Current API.** The [persistence example](examples/07-model-persistence.ts) uses `app.resource()` today. Its returned handle is for trusted application code. Direct calls bypass HTTP authorization and require `forTenant(tenantId)` in Multi. The example allows every HTTP action for a local Solo demo only.
+The [persistence example](examples/07-model-persistence.ts) registers a collection with `app.register()` and uses `app.request()` for in-process writes. Its policy allows every action for a local Solo demo only.
 
 ### Dependencies and responsibilities
 

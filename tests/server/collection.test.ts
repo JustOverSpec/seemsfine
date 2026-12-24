@@ -31,13 +31,19 @@ test('a collection derives strict writable fields and a public output shape from
   ])
 })
 
+test('models cannot declare the tenant field owned by the datastore', () => {
+  const schema = Account.extend({ tenantId: z.string() })
+
+  expect(() => new Collection({ name: 'reserved', schema })).toThrow('tenantId')
+})
+
 test('collection paths are literal and cannot shadow another collection or item', () => {
   const app = new FineServer()
 
   /** Try to mount another collection at the supplied path. */
-  const at = (path: string) => app.resource(new Collection({ name: 'users', schema: Account, path }))
+  const at = (path: string) => app.register(new Collection({ name: 'users', schema: Account, path }))
 
-  app.resource(new Collection({ name: 'accounts', schema: Account, path: '/api/accounts' }))
+  app.register(new Collection({ name: 'accounts', schema: Account, path: '/api/accounts' }))
 
   for (const path of [
     'users',
@@ -55,9 +61,14 @@ test('collection paths are literal and cannot shadow another collection or item'
   }
 })
 
+test('registration exposes no direct resource handle', () => {
+  expect(new FineServer()).not.toHaveProperty('resource')
+})
+
 test('collection policies infer the application domain', () => {
   const app = new FineServer({ resolveDomain: (hostname) => ({ hostname, tenantId: 'blue', region: 'us' }) })
   const accounts = new Collection({ name: 'accounts', schema: Account })
+  const result = app.register(accounts, { authorize: (c) => c.var.domain?.region === 'us' })
 
-  app.resource(accounts, { authorize: (c) => c.var.domain?.region === 'us' })
+  expect(result).toBeUndefined()
 })

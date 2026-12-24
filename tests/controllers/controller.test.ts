@@ -47,7 +47,7 @@ test('the selected controller receives the original request context on the confi
     controller: new AccountController(),
   })
 
-  app.resource(accounts, allow)
+  app.register(accounts, allow)
   await app.open()
   const created = await write('/api/users', account)
 
@@ -70,7 +70,7 @@ test('all HTTP responses exclude passwords even when the controller returns extr
     }
   }
 
-  app.resource(new Collection({ name: 'users', schema: Account, controller: new Custom() }), allow)
+  app.register(new Collection({ name: 'users', schema: Account, controller: new Custom() }), allow)
   await app.open()
   const created = JsonApiResponse.parse(await (await write('/users', account)).json())
   const path = `/users/${created.data.id}`
@@ -97,7 +97,7 @@ test('a delayed request cannot write through a different server opened while awa
   const nextStore = new SqliteDatastore(':memory:')
   const next = new FineServer({ datastore: nextStore })
 
-  app.resource('users', Account, {
+  app.register(new Collection({ name: 'users', schema: Account }), {
     authorize: async () => {
       entered.resolve()
       await release.promise
@@ -111,7 +111,7 @@ test('a delayed request cannot write through a different server opened while awa
   await entered.promise
   await app.close()
   try {
-    next.resource('users', Account, allow)
+    next.register(new Collection({ name: 'users', schema: Account }), allow)
     await next.open()
     release.resolve()
     const response = await pending
@@ -126,7 +126,7 @@ test('a delayed request cannot write through a different server opened while awa
 })
 
 test('hidden fields cannot be used in a filter or sort', async () => {
-  app.resource('users', Account, allow)
+  app.register(new Collection({ name: 'users', schema: Account }), allow)
   await app.open()
 
   for (const query of ['filter[password]=private', 'sort=-password']) {
@@ -139,7 +139,7 @@ test('only unchanged output fields can be filtered and sorted by their stored va
     email: z.string().transform(() => 'redacted'),
   })
 
-  app.resource(new Collection({ name: 'users', schema: Account, outputValidator }), allow)
+  app.register(new Collection({ name: 'users', schema: Account, outputValidator }), allow)
   await app.open()
   const created = await write('/users', account)
 
@@ -165,7 +165,7 @@ test('an output override narrows objects and transforms only replaced fields', a
     email: z.string().transform(async () => 'redacted'),
   })
 
-  app.resource(new Collection({ name: 'users', schema, outputValidator }), allow)
+  app.register(new Collection({ name: 'users', schema, outputValidator }), allow)
   await app.open()
   const created = await write('/users', { ...account, profile: { count: '5', token: 'private' } })
   const { data } = JsonApiResponse.parse(await created.json())
@@ -193,7 +193,7 @@ test('nested output projections preserve transforms and wrapper refinements', as
     others: z.array(visible).max(1),
   })
 
-  app.resource(new Collection({ name: 'users', schema, outputValidator }), allow)
+  app.register(new Collection({ name: 'users', schema, outputValidator }), allow)
   await app.open()
   const item = { code: '4', secret: 'private' }
   const body = { name: 'Bob', primary: item, secondary: item, others: [item] }
@@ -218,7 +218,7 @@ test('custom create and update validators restrict fields and preserve resource 
   const updateInputValidator = fields.pick({ name: true }).refine((value) => value.name !== 'Reserved!')
   const users = new Collection({ name: 'users', schema, createInputValidator, updateInputValidator })
 
-  app.resource(users, allow)
+  app.register(users, allow)
   await app.open()
   expect((await write('/users', { ...account, status: 'approved' })).status).toBe(422)
   const { data } = JsonApiResponse.parse(await (await write('/users', account)).json())
@@ -238,7 +238,7 @@ test('PATCH leaves defaults on untouched fields alone', async () => {
   let defaults = 0
   const schema = Account.extend({ value: z.number().default(() => ++defaults) })
 
-  app.resource('users', schema, allow)
+  app.register(new Collection({ name: 'users', schema }), allow)
   await app.open()
   const created = JsonApiResponse.parse(await (await write('/users', account)).json())
   const updated = await write(`/users/${created.data.id}`, { name: 'Changed' }, 'PATCH')

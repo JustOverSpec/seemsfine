@@ -1,59 +1,64 @@
 import { expect, spyOn, test } from 'bun:test'
 import { z } from 'zod'
 
-import { ConnectionError, FineServer, UniqueViolationError } from 'seemsfine'
+import { Collection, ConnectionError, FineServer, UniqueViolationError } from 'seemsfine'
 
 import * as datastores from '#datastores'
 import { Order } from '../../examples/06-data-models.ts'
 
-test('resources must be registered before startup begins', async () => {
+const orders = new Collection({ name: 'orders', schema: Order })
+const allow = { authorize: () => true }
+
+test('collections must be registered before startup begins', async () => {
   const app = new FineServer()
   const opening = app.open()
 
   try {
-    expect(() => app.resource('orders', Order)).toThrow(/before.*open/)
+    expect(() => app.register(orders)).toThrow(/before.*open/)
     await opening
-    expect(() => app.resource('orders', Order)).toThrow(/before.*open/)
+    expect(() => app.register(orders)).toThrow(/before.*open/)
   } finally {
     await app.close()
   }
 })
 
-test('a registered resource follows the server connection across open and close', async () => {
+test('a registered collection follows the server connection across open and close', async () => {
   const app = new FineServer()
-  const orders = app.resource('orders', Order)
-  const input = { name: 'First order', reference: 'A123', total: 5 }
 
-  await expect(orders.create(input)).rejects.toThrow(/open/)
+  app.register(orders, allow)
+
+  expect((await app.request('/orders')).status).toBe(503)
   try {
     await app.open()
-    expect(await orders.create(input)).toMatchObject({ ...input, quantity: 1 })
+    expect((await app.request('/orders')).status).toBe(200)
   } finally {
     await app.close()
   }
-  await expect(orders.create(input)).rejects.toThrow(/open/)
+  expect((await app.request('/orders')).status).toBe(503)
 })
 
-test('resource names must be unique literal URL segments', () => {
+test('collection names must be unique literal URL segments', () => {
   const app = new FineServer()
 
-  app.resource('order-items', Order)
+  app.register(new Collection({ name: 'order-items', schema: Order, path: '/items' }))
 
   for (const name of ['order-items', '', '..', ':id', 'a/b', 'a\\b', 'a*', 'a?', '{a}', 'a\nb', 'a#', '%61']) {
-    expect(() => app.resource(name, Order)).toThrow(TypeError)
+    expect(() => app.register(new Collection({ name, schema: Order }))).toThrow(TypeError)
   }
 })
 
 test('each opening enforces the declared unique fields before admitting writes', async () => {
   const app = new FineServer()
-  const orders = app.resource('orders', Order)
   const input = { name: 'First order', reference: 'A123', total: 5 }
+  const request = { method: 'POST', body: JSON.stringify(input) }
+
+  app.register(orders, allow)
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await app.open()
-      await orders.create(input)
-      await expect(orders.create(input)).rejects.toBeInstanceOf(UniqueViolationError)
+      expect((await app.request('/orders', request)).status).toBe(201)
+      expect((await app.request('/orders', request)).status).toBe(409)
     } finally {
       await app.close()
     }
@@ -70,7 +75,7 @@ test.each([true, false])('failed startup releases only server-owned connections 
   const app = new FineServer(supplied ? { datastore } : {})
 
   try {
-    app.resource('orders', Order)
+    app.register(orders)
     await expect(app.open()).rejects.toBeInstanceOf(UniqueViolationError)
     expect((await app.request('/orders')).status).toBe(503)
     if (supplied) await datastore.ping()
@@ -82,7 +87,7 @@ test.each([true, false])('failed startup releases only server-owned connections 
   }
 })
 
-test('Multi uses the resolved tenant for HTTP and the same tenant for scoped programmatic access', () => {
+test('Multi requires a trusted tenant and isolates reads, writes and uniqueness by owner', () => {
   const script = `
     import assert from 'node:assert/strict'
     import { Collection, FineServer } from 'seemsfine'
@@ -102,8 +107,8 @@ test('Multi uses the resolved tenant for HTTP and the same tenant for scoped pro
     }
     const custom = new Collection({ name: 'custom', schema: Order, controller: new CustomController() })
 
-    app.resource(custom, { authorize: () => true })
-    const orders = app.resource('orders', Order, { authorize: () => true })
+    app.register(custom, { authorize: () => true })
+    app.register(new Collection({ name: 'orders', schema: Order }), { authorize: () => true })
     const input = { name: 'First order', reference: 'A123', total: 5 }
     const post = name => app.request('http://' + name + '.seemsfine.localhost/orders', {
       method: 'POST', body: JSON.stringify(input)
@@ -117,10 +122,20 @@ test('Multi uses the resolved tenant for HTTP and the same tenant for scoped pro
       const blue = await post('blue')
       assert.equal(blue.status, 201)
       const { data } = await blue.json()
-      assert.deepEqual(await orders.forTenant('blue').get(data.id), data)
-      const green = await orders.forTenant('green').create(input)
-      assert.equal((await app.request('http://blue.seemsfine.localhost/orders/' + green.id)).status, 404)
-      assert.equal((await app.request('http://green.seemsfine.localhost/orders/' + green.id)).status, 200)
+      const blueOrders = 'http://blue.seemsfine.localhost/orders'
+      const greenOrders = 'http://green.seemsfine.localhost/orders'
+      const path = greenOrders + '/' + data.id
+      assert.equal((await post('blue')).status, 409)
+      assert.equal((await app.request(path)).status, 404)
+      assert.equal((await app.request(path, { method: 'PATCH', body: '{"total":4}' })).status, 404)
+      assert.equal((await app.request(path, { method: 'DELETE' })).status, 404)
+      assert.equal((await (await app.request(greenOrders)).json()).meta.pagination.totalItems, 0)
+      const green = await post('green')
+      assert.equal(green.status, 201)
+      assert.deepEqual(await (await app.request(blueOrders + '/' + data.id)).json(), { data })
+      const { data: other } = await green.json()
+      assert.equal((await app.request(blueOrders + '/' + other.id)).status, 404)
+      assert.deepEqual(await (await app.request(greenOrders + '/' + other.id)).json(), { data: other })
     } finally {
       await app.close()
     }
@@ -132,26 +147,20 @@ test('Multi uses the resolved tenant for HTTP and the same tenant for scoped pro
   expect(result.exitCode, result.stderr.toString()).toBe(0)
 })
 
-test('the Order example shares one collection between the typed handle and its HTTP routes', async () => {
-  const { default: app, orders } = await import('../../examples/07-model-persistence.ts')
+test('the Order example exposes its registered collection through HTTP', async () => {
+  const { default: app } = await import('../../examples/07-model-persistence.ts')
   const datastore = app.datastore
 
   try {
     const input = { name: 'First order', reference: 'A123', total: 5 }
-    const order = await orders.create(input)
-    const read = await app.request(`/orders/${order.id}`)
-
-    expect(read.status).toBe(200)
-    expect(await read.json()).toEqual({ data: order })
-    const created = await app.request('/orders', {
-      method: 'POST',
-      body: JSON.stringify({ ...input, reference: 'B123' }),
-    })
+    const created = await app.request('/orders', { method: 'POST', body: JSON.stringify(input) })
 
     expect(created.status).toBe(201)
     const { data } = z.object({ data: Order }).parse(await created.json())
+    const read = await app.request(`/orders/${data.id}`)
 
-    expect(await orders.get(data.id)).toEqual(data)
+    expect(read.status).toBe(200)
+    expect(await read.json()).toEqual({ data })
   } finally {
     await app.close()
     await datastore.close()

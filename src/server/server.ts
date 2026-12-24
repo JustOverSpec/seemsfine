@@ -1,22 +1,38 @@
 import type { MiddlewareHandler } from 'hono'
 import { Hono } from 'hono'
 import { every } from 'hono/combine'
+import { HTTPException } from 'hono/http-exception'
+import { z } from 'zod'
 
 import type { Datastore } from '#datastores'
-import type { Domain, DomainResolver, ServerEnv } from '#middleware'
+import type { Domain, DomainResolver, RequestContext, ServerEnv } from '#middleware'
+import type { ComparableFields } from '#web'
 import type { Logger } from '../logging/logger.ts'
-import type { ResourceOptions } from './application-resource.ts'
-import type { ResourceModel } from './resource.ts'
+import type { Collection, ResourceModel } from './collection.ts'
+import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
 import { ensureConstraints } from '#datastores/constraints'
 import { ConfigurationError } from '#errors'
 import { domain, requestContext } from '#middleware'
 import { getConfig, getDatastore, getLogger } from '#services'
-import { handleError, handleNotFound, serviceUnavailable } from '#web'
+import {
+  comparableFields,
+  handleError,
+  handleNotFound,
+  listResponse,
+  parseJson,
+  readListQuery,
+  resourceResponse,
+  serviceUnavailable,
+} from '#web'
 import { claimServer, releaseServer } from './active-server.ts'
-import { registerResource } from './application-resource.ts'
-import { Collection } from './collection.ts'
-import { FineResource } from './resource.ts'
+
+export type CollectionAction = 'list' | 'create' | 'read' | 'update' | 'delete'
+
+export type RegistrationOptions<D extends Domain = Domain> = {
+  /** Only an explicit true permits the action. The policy runs before reading the body, query or record. */
+  authorize?: (c: RequestContext<D>, action: CollectionAction) => boolean | Promise<boolean>
+}
 
 type ServerOptions<D extends Domain> = ConstructorParameters<typeof Hono>[0] & {
   /** Supply a connection that the caller will close. Otherwise the server opens its own. */
@@ -62,28 +78,78 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
     })
   }
 
-  /** Register a declaration with an explicit HTTP policy. Access is denied by default. */
-  resource<M extends ResourceModel>(collection: Collection<M>, options?: ResourceOptions<D>): void
+  /** Mount the collection's HTTP routes and record its schema for constraint discovery at startup. */
+  register(collection: Collection, { authorize }: RegistrationOptions<D> = {}): void {
+    if (this.#opening || this.#closing) throw new Error('Register collections before calling app.open()')
+    let comparable: ComparableFields | undefined
+    const { name, schema, path, controller } = collection
+    const item = `${path}/:id` as const
 
-  /** Register routes and return a trusted handle. Direct calls bypass HTTP authorization. */
-  resource<M extends ResourceModel>(name: string, model: M, options?: ResourceOptions<D>): FineResource<M>
+    if (this.#resources.has(name)) throw new TypeError(`Collection ${name} is already registered`)
 
-  /** Register the schema for constraint discovery before startup. */
-  resource<M extends ResourceModel>(
-    source: string | Collection<M>,
-    modelOrOptions?: M | ResourceOptions<D>,
-    options?: ResourceOptions<D>,
-  ) {
-    if (this.#opening || this.#closing) throw new Error('Register resources before calling app.open()')
-    const collection =
-      source instanceof Collection ? source : new Collection({ name: source, schema: modelOrOptions as M })
-    const { name, schema } = collection
+    // Both the collection and every ID below it own a GET route.
+    const parent = path.slice(0, path.lastIndexOf('/'))
 
-    if (this.#resources.has(name)) throw new TypeError(`Resource ${name} is already registered`)
-    registerResource(this, collection, source instanceof Collection ? (modelOrOptions as ResourceOptions<D>) : options)
+    for (const route of this.routes) {
+      if (route.method !== 'GET') continue
+      if (
+        route.path === path ||
+        route.path === `${parent}/:id` ||
+        route.path.slice(0, route.path.lastIndexOf('/')) === path
+      ) {
+        throw new TypeError(`Collection path ${path} is already in use`)
+      }
+    }
+
+    /** Reject unapproved actions and missing tenant ownership before processing any input. */
+    async function authorized(c: RequestContext<D>, action: CollectionAction) {
+      if ((await authorize?.(c, action)) !== true) throw new HTTPException(403)
+      Controller.scope(c)
+    }
+
+    this.post(path, async (c) => {
+      await authorized(c, 'create')
+      const body = await parseJson(c, z.unknown())
+      const data = await controller.create(c, collection, body)
+
+      return c.json(resourceResponse(await Controller.output(collection, data)), 201)
+    })
+
+    this.get(path, async (c) => {
+      await authorized(c, 'list')
+      const url = new URL(c.req.url)
+
+      comparable ??= comparableFields(schema, collection.queryFields)
+      const query = readListQuery(url.searchParams, comparable)
+      const result = await controller.list(c, collection, query)
+
+      const records = await Promise.all(result.records.map((record) => Controller.output(collection, record)))
+
+      return c.json(listResponse(url, query.page, { records, total: result.total }))
+    })
+
+    this.get(item, async (c) => {
+      await authorized(c, 'read')
+      const data = await controller.get(c, collection, c.req.param('id'))
+
+      return c.json(resourceResponse(await Controller.output(collection, data)))
+    })
+
+    this.patch(item, async (c) => {
+      await authorized(c, 'update')
+      const body = await parseJson(c, z.unknown())
+      const data = await controller.update(c, collection, c.req.param('id'), body)
+
+      return c.json(resourceResponse(await Controller.output(collection, data)))
+    })
+
+    this.delete(item, async (c) => {
+      await authorized(c, 'delete')
+      await controller.delete(c, collection, c.req.param('id'))
+
+      return c.body(null, 204)
+    })
     this.#resources.set(name, schema)
-
-    if (typeof source === 'string') return new FineResource(collection, () => this.datastore)
   }
 
   /** Read the configured listen address when the runtime needs it. */

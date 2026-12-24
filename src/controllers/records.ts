@@ -12,7 +12,7 @@ function recordId(id: string) {
   return id
 }
 
-/** Translate Zod issues to the existing HTTP and trusted-handle validation error. */
+/** Translate Zod issues to the HTTP validation error. */
 async function validate(schema: z.ZodObject, input: object) {
   const parsed = await schema.strict().safeParseAsync(input)
 
@@ -26,7 +26,7 @@ async function validate(schema: z.ZodObject, input: object) {
   return parsed.data
 }
 
-// The HTTP controller and the existing trusted handle share one implementation of scoped operations.
+/** Keep persistence and partial updates scoped to a single controller request. */
 export class Records<M extends ResourceModel> {
   /** Bind operations to the caller's scope for this request. */
   constructor(

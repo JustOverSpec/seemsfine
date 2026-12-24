@@ -1,7 +1,9 @@
 import { z } from 'zod'
 
-import type { ResourceModel } from './resource.ts'
+import type { Resource } from '#models'
 import { Controller } from '#controllers'
+
+export type ResourceModel = z.ZodObject<Pick<typeof Resource.shape, 'id' | 'createdAt' | 'updatedAt'>>
 
 export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   name: string
@@ -58,7 +60,7 @@ export class Collection<M extends ResourceModel = ResourceModel> {
   /** Derive field validators from the shape. Whole-record refinements run after managed fields are available. */
   constructor(options: CollectionOptions<M>) {
     if (typeof options.name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(options.name)) {
-      throw new TypeError('A resource name must contain only letters, digits, underscores and hyphens')
+      throw new TypeError('A collection name must contain only letters, digits, underscores and hyphens')
     }
     if (Object.hasOwn(options.schema.shape, 'tenantId')) throw new TypeError('A resource cannot declare tenantId')
     this.name = options.name
