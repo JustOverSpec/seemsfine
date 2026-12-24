@@ -18,4 +18,19 @@ export const serverVariables = {
       .prefault('3000')
       .describe('TCP port on which the HTTP server listens (1–65535).'),
   },
+  FINE_SERVER_LOG_LIBRARY: {
+    name: 'serverLogLibrary',
+    schema: z.enum(['pino', 'evlog', 'logtape']).prefault('logtape').describe('Logging backend used by the server.'),
+  },
+  FINE_SERVER_LOG_FORMAT: {
+    name: 'serverLogFormat',
+    schema: z.enum(['json', 'pretty']).prefault('json').describe('Output format for application logs.'),
+  },
+  FINE_SERVER_LOG_LEVEL: {
+    name: 'serverLogLevel',
+    schema: z
+      .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
+      .prefault('info')
+      .describe('Minimum application log level. Use silent to disable logging.'),
+  },
 } as const

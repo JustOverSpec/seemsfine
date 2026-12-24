@@ -6,6 +6,12 @@
     ".": "./src/server/index.ts",
     "./config": "./src/server/config/index.ts"
   },
+  "imports": {
+    "#logging": {
+      "types": "./src/logging/index.d.ts",
+      "default": "./src/logging/index.ts"
+    }
+  },
   "scripts": {
     "start": "bun examples/01-hello-world.ts",
     "test": "bun test",
@@ -16,10 +22,34 @@
     "hono": "4.13.18",
     "zod": "4.6.7"
   },
+  "peerDependencies": {
+    "@logtape/logtape": "^2.4.3",
+    "evlog": "^2.41.0",
+    "pino": "^10.4.0",
+    "pino-pretty": "^13.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@logtape/logtape": {
+      "optional": true
+    },
+    "evlog": {
+      "optional": true
+    },
+    "pino": {
+      "optional": true
+    },
+    "pino-pretty": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@biomejs/runtime": "2.6.12",
+    "@logtape/logtape": "2.4.3",
     "@types/bun": "1.4.3",
+    "evlog": "2.41.0",
+    "pino": "10.4.0",
+    "pino-pretty": "13.2.0",
     "typescript": "7.0.2"
   }
 }

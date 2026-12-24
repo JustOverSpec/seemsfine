@@ -47,3 +47,16 @@ test.each([
 ])('invalid %s value %s fails at startup', (key, value) => {
   expect(() => new FineConfig({ [key]: value })).toThrow(key)
 })
+
+test.each(['FINE_SERVER_LOG_LIBRARY', 'FINE_SERVER_LOG_FORMAT', 'FINE_SERVER_LOG_LEVEL'])(
+  'invalid %s prevents application startup',
+  (key) => {
+    const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', "import 'seemsfine'"], {
+      env: { [key]: 'invalid' },
+    })
+
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr.toString()).toContain(`Invalid configuration: ${key}`)
+    expect(result.stdout.toString()).toBe('')
+  },
+)
