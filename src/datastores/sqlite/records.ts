@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite'
 import { SQLiteError } from 'bun:sqlite'
 
-import type { DatastoreScope, ScopedRecords } from '../contract.ts'
+import type { DatastoreScope, GenericOperations } from '../contract.ts'
 import { InputValidationError, QueryError, UniqueViolationError } from '#errors'
 import { DatastoreRecord, ListPage } from '../contract.ts'
 
@@ -161,7 +161,7 @@ export function enforceUnique(db: Database, collection: string, fields: readonly
 }
 
 /** All record queries bind the captured owner independently of the application's JSON. */
-export class SqliteScopedRecords implements ScopedRecords {
+export class SqliteGenericOperations implements GenericOperations {
   readonly #owner: string
   readonly #connection: () => Database
 
@@ -172,7 +172,7 @@ export class SqliteScopedRecords implements ScopedRecords {
   }
 
   /** Insert without replacing an existing record. */
-  readonly create: ScopedRecords['create'] = async (collection, record) => {
+  readonly create: GenericOperations['create'] = async (collection, record) => {
     const db = this.#connection()
     const { id, document } = serialize(db, record)
 
@@ -184,7 +184,7 @@ export class SqliteScopedRecords implements ScopedRecords {
   }
 
   /** Treat records outside the scope as missing. */
-  readonly get: ScopedRecords['get'] = async (collection, id) => {
+  readonly get: GenericOperations['get'] = async (collection, id) => {
     const db = this.#connection()
     const row = query(() =>
       db
@@ -196,7 +196,7 @@ export class SqliteScopedRecords implements ScopedRecords {
   }
 
   /** Read the page and total in one transaction, keeping rowid as the final tie-breaker. */
-  readonly list: ScopedRecords['list'] = async (collection, page) => {
+  readonly list: GenericOperations['list'] = async (collection, page) => {
     const db = this.#connection()
     const parsed = ListPage.safeParse(page)
 
@@ -228,7 +228,7 @@ export class SqliteScopedRecords implements ScopedRecords {
   }
 
   /** Compare and replace in one statement so a stale writer cannot overwrite a newer document. */
-  readonly update: ScopedRecords['update'] = async (collection, next, expected) => {
+  readonly update: GenericOperations['update'] = async (collection, next, expected) => {
     const db = this.#connection()
     const { id, document } = serialize(db, next)
     const result = query(() =>
@@ -242,7 +242,7 @@ export class SqliteScopedRecords implements ScopedRecords {
   }
 
   /** Remove a record only from this scope. */
-  readonly delete: ScopedRecords['delete'] = async (collection, id) => {
+  readonly delete: GenericOperations['delete'] = async (collection, id) => {
     const db = this.#connection()
     const result = query(() =>
       db

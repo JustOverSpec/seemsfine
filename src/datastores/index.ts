@@ -2,7 +2,7 @@ export type {
   ResourceFieldConstraints as RecordFieldConstraints,
   ResourceSchemaConstraints as RecordSchemaConstraints,
 } from '#models'
-export type { Datastore, DatastoreScope, ListFilter, ListPage, ListSort, ScopedRecords } from './contract.ts'
+export type { Datastore, DatastoreScope, GenericOperations, ListFilter, ListPage, ListSort } from './contract.ts'
 export { DatastoreRecord } from './contract.ts'
 export { openDatastore } from './datastore.ts'
 export { createSqliteDatastore, SqliteDatastore } from './sqlite/sqlite.ts'

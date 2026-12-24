@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 
-import type { Datastore, DatastoreScope } from '#datastores'
+import type { Datastore, DatastoreScope, GenericOperations } from 'seemsfine/datastores'
+
 import { DatastoreRecord, openDatastore } from '#datastores'
 import { ConnectionError, InputValidationError } from '#errors'
 import { getConfig } from '#services'
@@ -39,7 +40,7 @@ test('record access requires an explicit Solo or tenant scope', () => {
 
 test('a scope captures its tenant and isolates IDs by owner and collection', async () => {
   const owner = { tenantId: 'blue' }
-  const blue = store.scope(owner)
+  const blue: GenericOperations = store.scope(owner)
   const green = store.scope({ tenantId: 'green' })
   const solo = store.scope({ solo: true })
   const note = { id: 'same', tags: [null, 'abc'], data: { count: 0, active: true } }

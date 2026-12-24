@@ -50,7 +50,7 @@ export const ListPage = z.object({
 
 export type ListPage = z.infer<typeof ListPage>
 
-export interface ScopedRecords {
+export interface GenericOperations {
   /** Store a new JSON record. Duplicate IDs within this collection and owner raise UniqueViolationError. */
   create(collection: string, record: DatastoreRecord): Promise<void>
 
@@ -69,7 +69,7 @@ export interface ScopedRecords {
 
 export interface Datastore {
   /** Bind record operations to one explicit owner for the lifetime of this handle. */
-  scope(owner: DatastoreScope): ScopedRecords
+  scope(owner: DatastoreScope): GenericOperations
 
   /** Replace this collection's unique fields atomically. Null and absent values do not conflict. */
   enforceUnique(collection: string, fields: readonly string[]): Promise<void>

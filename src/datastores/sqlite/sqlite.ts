@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import type { Datastore } from '../contract.ts'
 import { ConnectionError } from '#errors'
 import { getConfig } from '#services'
-import { enforceUnique, prepareRecords, SqliteScopedRecords } from './records.ts'
+import { enforceUnique, prepareRecords, SqliteGenericOperations } from './records.ts'
 
 /** Retain the underlying failure for server diagnostics. */
 function connectionError(cause: unknown) {
@@ -77,7 +77,7 @@ export class SqliteDatastore implements Datastore {
   readonly scope: Datastore['scope'] = (owner) => {
     this.#connection()
 
-    return new SqliteScopedRecords(() => this.#recordConnection(), owner)
+    return new SqliteGenericOperations(() => this.#recordConnection(), owner)
   }
 
   /** Install persistent per-owner constraints on the shared collection. */
