@@ -20,11 +20,13 @@ Keep server code in `src/server/` and configuration in `src/server/config/`. Exp
 
 ## Configuration
 
-Read the environment in `FineConfig`. Validate settings and freeze the shared `config` at startup. Import `config` from `seemsfine/config` where a setting is used. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
+At startup, validate the environment with `parseConfig(process.env)` and freeze the shared `config`. Import `config` from `seemsfine/config` where a setting is used. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
 
 ## TypeScript
 
 Use strict TypeScript, indent with two spaces, use single quotes and target 120 columns. Omit optional semicolons. Separate type imports from value imports and put types first in each group. Group runtime and Hono imports, other packages, then local modules.
+
+Prefer functions to construct values and type aliases to describe data. For example, `parseConfig` returns a `FineConfig`. Use interfaces for capabilities, as logger factories do when they return a `LoggerBackend`. Use a class when it offers a concrete advantage, such as `FineServer` extending `Hono` to inherit its routing API.
 
 ## Tests
 
