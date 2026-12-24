@@ -2,8 +2,8 @@ import { expect, spyOn, test } from 'bun:test'
 
 import * as datastores from '#datastores'
 import { createSqliteDatastore } from '#datastores'
-import { ConfigurationError, ConnectionError, FineServer, getLogger } from '#seemsfine'
-import { getDatastore } from '#services'
+import { ConfigurationError, ConnectionError, FineServer } from '#seemsfine'
+import { getDatastore, getLogger } from '#services'
 
 test('only one server can start, run or close at a time', async () => {
   const first = new FineServer()

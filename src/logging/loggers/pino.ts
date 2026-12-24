@@ -3,7 +3,7 @@ import pino from 'pino'
 import type pinoPretty from 'pino-pretty'
 
 import type { Logger, LogMethod } from '../logger.ts'
-import { config } from '#config'
+import { getConfig } from '#services'
 
 export class PinoLogger implements Logger {
   readonly trace: LogMethod
@@ -15,7 +15,7 @@ export class PinoLogger implements Logger {
 
   /** Bind each level to its Pino instance so callers can use the methods independently. */
   constructor(instanceId: string, pretty?: typeof pinoPretty) {
-    const options = { level: config.serverLogLevel, base: { instanceId } }
+    const options = { level: getConfig().serverLogLevel, base: { instanceId } }
     const log = pretty ? pino(options, pretty({ colorize: true, translateTime: 'SYS:standard' })) : pino(options)
 
     this.trace = log.trace.bind(log)

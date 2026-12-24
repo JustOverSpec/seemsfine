@@ -3,8 +3,8 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 import type { Datastore } from '../contract.ts'
-import { config } from '#config'
 import { ConnectionError } from '#errors'
+import { getConfig } from '#services'
 import { enforceUnique, prepareRecords, SqliteScopedRecords } from './records.ts'
 
 /** Retain the underlying failure for server diagnostics. */
@@ -27,7 +27,7 @@ export class SqliteDatastore implements Datastore {
   #recordsReady = false
 
   /** Open a connection and verify the file before exposing it to callers. */
-  constructor(path = config.sqlitePath) {
+  constructor(path = getConfig().sqlitePath) {
     let db: Database
 
     try {
@@ -102,6 +102,6 @@ export class SqliteDatastore implements Datastore {
 }
 
 /** Open a SQLite connection synchronously for callers that choose a path directly. */
-export function createSqliteDatastore(path = config.sqlitePath): SqliteDatastore {
+export function createSqliteDatastore(path = getConfig().sqlitePath): SqliteDatastore {
   return new SqliteDatastore(path)
 }

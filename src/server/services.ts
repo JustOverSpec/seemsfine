@@ -1,8 +1,7 @@
 import { config } from '#config'
-import { createLogger } from '#logging'
 import { activeServer } from './active-server.ts'
 
-let initialization: ReturnType<typeof createLogger> | undefined
+let initialization: ReturnType<typeof initializeLogger> | undefined
 
 /** Return the shared configuration without reading any settings until first use. */
 export function getConfig() {
@@ -11,9 +10,12 @@ export function getConfig() {
 
 /** Report logging only after the selected backend is available. */
 async function initializeLogger() {
+  const silentStartup = config.serverSilentStartup
+  // Logging providers read settings through #services, so load the factory only when the logger is requested.
+  const { createLogger } = await import('#logging')
   const logger = await createLogger()
 
-  if (!config.serverSilentStartup) console.error('📝 logging configured')
+  if (!silentStartup) console.error('📝 logging configured')
 
   return logger
 }

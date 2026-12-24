@@ -125,9 +125,10 @@ test('the shared config reports validated settings once across both exports, eve
 
 test('startup is silent by default and parsing an explicit environment never prints a report', () => {
   const script = `
-    import { config, FineConfig } from 'seemsfine/config'
+    import { FineConfig } from 'seemsfine/config'
+    import { getConfig } from 'seemsfine/services'
     new FineConfig({ FINE_SERVER_SILENT_STARTUP: 'false' })
-    void config.serverListenPort
+    void getConfig().serverListenPort
   `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], { env: {} })
 
@@ -138,7 +139,12 @@ test('startup is silent by default and parsing an explicit environment never pri
 
 test('the startup report wraps long IPv6 addresses within 80 columns', () => {
   const result = Bun.spawnSync(
-    [process.execPath, '--no-env-file', '-e', "import { config } from 'seemsfine/config'; void config.serverListenIp"],
+    [
+      process.execPath,
+      '--no-env-file',
+      '-e',
+      "import { getConfig } from 'seemsfine/services'; void getConfig().serverListenIp",
+    ],
     {
       env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SERVER_LISTEN_IP: '2001:0db8:1234:5678:90ab:cdef:1234:5678' },
     },
@@ -171,11 +177,13 @@ test('SQLite uses the local runtime directory unless a path is supplied', () => 
 test('imports and key enumeration leave the environment untouched until a setting is read', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { config, FineConfig, FineServer } from 'seemsfine'
+    import { FineConfig, FineServer } from 'seemsfine'
+    import { getConfig } from 'seemsfine/services'
     import 'seemsfine/config'
     import 'seemsfine/datastores'
     import 'seemsfine/middleware'
     import 'seemsfine/models'
+    const config = getConfig()
     const app = new FineServer()
     app.get('/', c => c.text('not ready'))
     assert.equal((await app.request('/')).status, 503)
@@ -194,15 +202,16 @@ test('imports and key enumeration leave the environment untouched until a settin
 test('the first read validates all settings, retries after failure and freezes one successful snapshot', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { config, ConfigurationError, FineServer } from 'seemsfine'
-    import { config as direct } from 'seemsfine/config'
-    assert.throws(() => direct.serverListenIp, ConfigurationError)
+    import { ConfigurationError, FineServer } from 'seemsfine'
+    import { getConfig } from 'seemsfine/services'
+    const config = getConfig()
+    assert.throws(() => config.serverListenIp, ConfigurationError)
     const app = new FineServer()
     await assert.rejects(app.open(), ConfigurationError)
     process.env.FINE_SERVER_LISTEN_PORT = '4100'
     assert.equal(config.serverListenIp, '0.0.0.0')
     process.env.FINE_SERVER_LISTEN_PORT = '4200'
-    assert.equal(direct.serverListenPort, 4100)
+    assert.equal(getConfig().serverListenPort, 4100)
     await app.open()
     assert.equal(app.config, config)
     assert.equal(app.port, 4100)

@@ -2,11 +2,11 @@ import type { LogLevel, Sink } from '@logtape/logtape'
 import { getAnsiColorFormatter, getConsoleSink, getJsonLinesFormatter, withFilter } from '@logtape/logtape'
 
 import type { Logger, LogMethod } from '../logger.ts'
-import { config } from '#config'
+import { getConfig } from '#services'
 
 export class LogTapeLogger implements Logger {
   readonly #instanceId: string
-  readonly #pretty = config.serverLogFormat === 'pretty'
+  readonly #pretty = getConfig().serverLogFormat === 'pretty'
   readonly #sink: Sink
 
   readonly trace = this.#method('trace')
@@ -19,7 +19,8 @@ export class LogTapeLogger implements Logger {
   /** Format records locally to avoid replacing the application's global LogTape configuration. */
   constructor(instanceId: string) {
     this.#instanceId = instanceId
-    const threshold = config.serverLogLevel === 'warn' ? 'warning' : config.serverLogLevel
+    const level = getConfig().serverLogLevel
+    const threshold = level === 'warn' ? 'warning' : level
     const output = getConsoleSink({
       formatter: this.#pretty ? getAnsiColorFormatter({ level: 'FULL' }) : getJsonLinesFormatter(),
       levelMap: { trace: 'debug', debug: 'debug', info: 'info', warning: 'info', error: 'info', fatal: 'info' },

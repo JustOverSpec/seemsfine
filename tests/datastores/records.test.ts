@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 
 import type { Datastore, DatastoreScope } from '#datastores'
-import { config } from '#config'
 import { DatastoreRecord, openDatastore } from '#datastores'
 import { ConnectionError, InputValidationError } from '#errors'
+import { getConfig } from '#services'
 
 // An inherited environment variable overrides .env.test. Never run destructive fixtures on a real database.
-if (config.sqlitePath !== ':memory:') throw new Error('Record tests require FINE_SQLITE_PATH=:memory:')
+if (getConfig().sqlitePath !== ':memory:') throw new Error('Record tests require FINE_SQLITE_PATH=:memory:')
 
 let store: Datastore
 

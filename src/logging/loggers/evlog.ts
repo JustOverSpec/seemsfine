@@ -1,7 +1,7 @@
 import { initLogger, log } from 'evlog'
 
 import type { Logger, LogMethod } from '../logger.ts'
-import { config } from '#config'
+import { getConfig } from '#services'
 
 export class EvlogLogger implements Logger {
   readonly #instanceId: string
@@ -16,6 +16,7 @@ export class EvlogLogger implements Logger {
   /** Evlog configuration is process-wide, so initialize it only for the selected backend. */
   constructor(instanceId: string) {
     this.#instanceId = instanceId
+    const config = getConfig()
     const level = config.serverLogLevel
 
     initLogger({

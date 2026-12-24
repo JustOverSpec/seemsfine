@@ -10,7 +10,7 @@ function runLogger(script: string, env: Record<string, string> = {}) {
       process.execPath,
       '--no-env-file',
       '-e',
-      `import { getLogger } from 'seemsfine'; const logger = await getLogger(); ${script}`,
+      `import { getLogger } from 'seemsfine/services'; const logger = await getLogger(); ${script}`,
     ],
     {
       env: { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
@@ -141,7 +141,8 @@ test.each([
 
     const script = `
       import assert from 'node:assert/strict'
-      import { ConfigurationError, FineServer, getLogger } from 'seemsfine'
+      import { ConfigurationError, FineServer } from 'seemsfine'
+      import { getLogger } from 'seemsfine/services'
       await assert.rejects(new FineServer().open(), ConfigurationError)
       const opening = new FineServer({ resolveDomain: () => undefined }).open()
       const failed = await Promise.allSettled([opening, getLogger()])
@@ -173,7 +174,7 @@ test.each([
 test('standalone callers share one logger without opening a datastore', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { getLogger } from 'seemsfine'
+    import { getLogger } from 'seemsfine/services'
     const [first, second] = await Promise.all([getLogger(), getLogger()])
     assert.equal(first, second)
     assert.equal(first, await getLogger())
@@ -203,7 +204,8 @@ test('startup reports only the applied configuration when Multi has no domain re
 test('startup reports logging once and no datastore success when the connection fails', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { ConnectionError, FineServer, getLogger } from 'seemsfine'
+    import { ConnectionError, FineServer } from 'seemsfine'
+    import { getLogger } from 'seemsfine/services'
     const app = new FineServer()
     await Promise.all([getLogger(), assert.rejects(app.open(), ConnectionError)])
     await assert.rejects(app.open(), ConnectionError)
