@@ -153,9 +153,10 @@ test('an HTTP server failure keeps Retry-After and hides the original body', asy
 
 test.each(['respond', 'exit'])('a request-time connection failure follows the %s policy', (action) => {
   const script = `
-    import { ConnectionError, FineServer } from 'seemsfine'
+    import { FineServer } from 'seemsfine'
+    import { createSqliteDatastore } from 'seemsfine/datastores'
     const app = new FineServer()
-    app.get('/db', () => { throw new ConnectionError(500, 'private database name') })
+    app.get('/db', c => { createSqliteDatastore(process.cwd()); return c.text('opened') })
     app.get('/health', c => c.text('healthy'))
     const failed = await app.request('/db?private=value', { headers: { 'x-request-id': 'db-request' } })
     const health = await app.request('/health')
@@ -163,7 +164,11 @@ test.each(['respond', 'exit'])('a request-time connection failure follows the %s
     console.log(JSON.stringify({ id, status: failed.status, body: await failed.json(), health: await health.text() }))
   `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_DATASTORE_CONNECTION_ERROR_ACTION: action, FINE_SERVER_LOG_LIBRARY: 'pino' },
+    env: {
+      FINE_SQLITE_PATH: ':memory:',
+      FINE_DATASTORE_CONNECTION_ERROR_ACTION: action,
+      FINE_SERVER_LOG_LIBRARY: 'pino',
+    },
   })
   const lines = result.stdout
     .toString()
@@ -179,7 +184,7 @@ test.each(['respond', 'exit'])('a request-time connection failure follows the %s
     path: '/db',
     method: 'GET',
     status: 503,
-    err: { type: 'ConnectionError', message: 'private database name' },
+    err: { type: 'ConnectionError', stack: expect.stringContaining('caused by: SQLiteError') },
   })
 
   if (action === 'exit') {
@@ -210,7 +215,7 @@ test('client and server errors log diagnostics once without query strings or rou
     console.log(JSON.stringify([bad.headers.get('x-request-id'), broken.headers.get('x-request-id')]))
   `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SERVER_LOG_LIBRARY: 'pino' },
+    env: { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LIBRARY: 'pino' },
   })
   const logs = result.stdout
     .toString()

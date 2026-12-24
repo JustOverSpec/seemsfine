@@ -19,7 +19,12 @@ test('Solo accepts any host without looking up a domain', async () => {
 test('Multi resolves domains before dispatching requests', () => {
   // The shared configuration is frozen at import time.
   const result = Bun.spawnSync([process.execPath, '--no-env-file', `${import.meta.dir}/fixtures/multi.ts`], {
-    env: { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_DEPLOYMENT_DOMAIN: 'Test.Example', FINE_SERVER_LOG_LEVEL: 'silent' },
+    env: {
+      FINE_SQLITE_PATH: ':memory:',
+      FINE_DEPLOYMENT_MODE: 'MULTI',
+      FINE_DEPLOYMENT_DOMAIN: 'Test.Example',
+      FINE_SERVER_LOG_LEVEL: 'silent',
+    },
   })
 
   expect(result.stderr.toString()).toBe('')

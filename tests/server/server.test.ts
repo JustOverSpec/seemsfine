@@ -23,7 +23,7 @@ test('FineServer assigns distinct request IDs even when logging is silent', () =
     }
   `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SERVER_LOG_LEVEL: 'silent' },
+    env: { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LEVEL: 'silent' },
   })
   const ids = result.stdout.toString().trim().split('\n')
 
@@ -56,7 +56,7 @@ test.each(['logtape', 'pino', 'evlog'])(
       console.log(await response.text())
     `
     const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-      env: { FINE_SERVER_LOG_LIBRARY: library },
+      env: { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LIBRARY: library },
     })
 
     expect(result.exitCode, result.stderr.toString()).toBe(0)

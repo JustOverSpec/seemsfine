@@ -2,10 +2,12 @@ import type { output } from 'zod'
 import { writeSync } from 'node:fs'
 
 import { ConfigurationError } from '../errors/errors.ts'
+import { datastoreVariables } from './configs/datastores/datastore.ts'
+import { sqliteVariables } from './configs/datastores/sqlite.ts'
 import { deploymentVariables } from './configs/deployment.ts'
 import { serverVariables } from './configs/server.ts'
 
-const variables = { ...deploymentVariables, ...serverVariables }
+const variables = { ...datastoreVariables, ...deploymentVariables, ...serverVariables, ...sqliteVariables }
 
 const variableWidth = 39
 const valueWidth = 32

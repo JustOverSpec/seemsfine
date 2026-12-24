@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/server/index.ts",
     "./middleware": "./src/middleware/index.ts",
+    "./datastores": "./src/datastores/index.ts",
     "./config": "./src/server/config/index.ts"
   },
   "imports": {

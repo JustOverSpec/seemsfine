@@ -25,6 +25,7 @@ test('bun run start serves Hello World on the configured IP and port', async () 
     detached: true,
     env: {
       PATH: process.env.PATH,
+      FINE_SQLITE_PATH: ':memory:',
       FINE_SERVER_LISTEN_IP: hostname,
       FINE_SERVER_LISTEN_PORT: String(guard.port),
     },

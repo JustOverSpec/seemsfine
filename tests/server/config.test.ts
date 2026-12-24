@@ -66,6 +66,7 @@ test.each([
 
 test.each([
   'FINE_DEPLOYMENT_DOMAIN',
+  'FINE_DATASTORE_BACKEND',
   'FINE_DATASTORE_CONNECTION_ERROR_ACTION',
   'FINE_SERVER_LOG_LIBRARY',
   'FINE_SERVER_LOG_FORMAT',
@@ -131,4 +132,15 @@ test('the startup report wraps long IPv6 addresses within 80 columns', () => {
 test('datastore connection failures respond by default and can opt into exit', () => {
   expect(parseConfig({}).datastoreConnectionErrorAction).toBe('respond')
   expect(parseConfig({ FINE_DATASTORE_CONNECTION_ERROR_ACTION: 'exit' }).datastoreConnectionErrorAction).toBe('exit')
+})
+
+test('the datastore defaults to SQLite and accepts a trimmed backend name', () => {
+  expect(parseConfig({}).datastoreBackend).toBe('sqlite')
+  expect(parseConfig({ FINE_DATASTORE_BACKEND: ' sqlite ' }).datastoreBackend).toBe('sqlite')
+})
+
+test('SQLite uses the local runtime directory unless a path is supplied', () => {
+  expect(parseConfig({}).sqlitePath).toBe('.runtime/seemsfine.sqlite')
+  expect(parseConfig({ FINE_SQLITE_PATH: '   ' }).sqlitePath).toBe('.runtime/seemsfine.sqlite')
+  expect(parseConfig({ FINE_SQLITE_PATH: ' :memory: ' }).sqlitePath).toBe(':memory:')
 })
