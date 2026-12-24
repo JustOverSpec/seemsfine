@@ -54,8 +54,8 @@ The server wires the parts together. Controllers use models, web helpers and dat
 | `web/` | Parse HTTP requests, build pagination links and response envelopes, and handle errors by translating them into HTTP responses. |
 | `datastores/` | Isolate persistence by tenant and enforce constraints declared by models. Keep Hono contexts, HTTP parsing and response formatting out of this layer. |
 | `logging/` | Provide loggers and their backends. Middleware attaches the request logger. |
-| `config/` | Define and validate configuration. The current implementation is in [server/config](src/server/config/). |
-| `errors/` | Define shared error classes. They currently live in [server/errors](src/server/errors/errors.ts). |
+| `config/` | Define and validate configuration. |
+| `errors/` | Define shared error classes. |
 
 ## Public API and lifecycle
 
@@ -69,7 +69,7 @@ Only one `FineServer` can be active per process. Await `app.close()` before open
 
 ## Configuration
 
-Import shared services (`getConfig`, `getLogger` and `getDatastore`) from `#services` inside the framework, including service providers, and from `seemsfine/services` in applications. The existing `config` exports from `seemsfine` and `seemsfine/config` remain supported. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `new FineConfig()`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
+Import shared services (`getConfig`, `getLogger` and `getDatastore`) from `#services` inside the framework, including service providers, and from `seemsfine/services` in applications. The existing `config` exports from `seemsfine` and `seemsfine/config` remain supported. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `new FineConfig()`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/config/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
 
 ## TypeScript
 

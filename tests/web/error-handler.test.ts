@@ -282,7 +282,7 @@ test('applications can replace both default handlers', async () => {
 
 /** Reopen the cached example for each request and release it after the test. */
 async function postUser(body: string) {
-  const { default: example } = await import('../../../examples/02-error-handling.ts')
+  const { default: example } = await import('../../examples/02-error-handling.ts')
 
   await example.open()
   onTestFinished(() => example.close())

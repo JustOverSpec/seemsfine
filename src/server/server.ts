@@ -11,9 +11,9 @@ import { openDatastore } from '#datastores'
 import { ConfigurationError } from '#errors'
 import { domain, requestContext } from '#middleware'
 import { getConfig, getLogger } from '#services'
+import { handleError, handleNotFound, serviceUnavailable } from '#web'
 import { claimServer, releaseServer } from './active-server.ts'
 import { registerResource } from './application-resource.ts'
-import { handleError, handleNotFound, serviceUnavailable } from './errors/error-handler.ts'
 import { FineResource, initializeResource } from './resource.ts'
 
 type FineServerOptions<D extends FineDomain> = ConstructorParameters<typeof Hono>[0] & {

@@ -6,7 +6,7 @@ import type { FineDomain, FineRequestVariables } from '#middleware'
 import type { ComparableFields } from './list-query.ts'
 import type { FineResource, ResourceModel } from './resource.ts'
 import type { FineServer } from './server.ts'
-import { parseJson } from './errors/index.ts'
+import { parseJson } from '#web'
 import { comparableFields, describePage, readListQuery } from './list-query.ts'
 
 type ResourceEnv<D extends FineDomain> = { Variables: FineRequestVariables & { domain: D | undefined } }

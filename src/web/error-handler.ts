@@ -5,8 +5,8 @@ import { STATUS_CODES } from 'node:http'
 import { HTTPException } from 'hono/http-exception'
 
 import type { FineRequestVariables } from '#middleware'
+import { BadRequestError, ConnectionError, FineError, InputValidationError } from '#errors'
 import { getConfig } from '#services'
-import { BadRequestError, ConnectionError, FineError, InputValidationError } from './errors.ts'
 
 const bodyHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'etag', 'transfer-encoding'])
 
