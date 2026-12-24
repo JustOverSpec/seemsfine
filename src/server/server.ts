@@ -8,13 +8,14 @@ import type { Logger } from '../logging/logger.ts'
 import type { ResourceOptions } from './application-resource.ts'
 import type { ResourceModel } from './resource.ts'
 import { openDatastore } from '#datastores'
+import { ensureConstraints } from '#datastores/constraints'
 import { ConfigurationError } from '#errors'
 import { domain, requestContext } from '#middleware'
 import { getConfig, getLogger } from '#services'
 import { handleError, handleNotFound, serviceUnavailable } from '#web'
 import { claimServer, releaseServer } from './active-server.ts'
 import { registerResource } from './application-resource.ts'
-import { FineResource, initializeResource } from './resource.ts'
+import { FineResource } from './resource.ts'
 
 type FineServerOptions<D extends FineDomain> = ConstructorParameters<typeof Hono>[0] & {
   /** Supply a connection that the caller will close. Otherwise the server opens its own. */
@@ -137,7 +138,7 @@ export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
     const datastore = this.#supplied ?? (await openDatastore())
 
     try {
-      for (const [name, model] of this.#resources) await initializeResource(name, model, datastore)
+      await ensureConstraints(datastore, this.#resources)
     } catch (error) {
       if (!this.#supplied) await datastore.close()
       throw error

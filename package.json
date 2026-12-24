@@ -13,6 +13,7 @@
   "imports": {
     "#config": "./src/config/index.ts",
     "#datastores": "./src/datastores/index.ts",
+    "#datastores/constraints": "./src/datastores/constraints.ts",
     "#errors": "./src/errors/index.ts",
     "#logging": {
       "types": "./src/logging/index.d.ts",

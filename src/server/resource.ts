@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import type { z } from 'zod'
 
 import type { Datastore, ListPage } from '#datastores'
 import type { Resource } from '#models'
@@ -146,24 +146,4 @@ export class FineResource<M extends ResourceModel> {
 
     return record as z.output<M>
   }
-}
-
-/** A wrapper may override a nested mark. For a transform prefer the stored output's mark. */
-function uniqueMark(schema: z.core.$ZodType): boolean | undefined {
-  const mark = z.globalRegistry.get(schema)?.constraints?.unique
-
-  if (mark !== undefined) return mark
-
-  const { def } = (schema as z.core.$ZodTypes)._zod
-
-  if (def.type === 'pipe') return uniqueMark(def.out) ?? uniqueMark(def.in)
-
-  return 'innerType' in def ? uniqueMark(def.innerType) : undefined
-}
-
-/** Prepare the collection before serving requests. */
-export async function initializeResource(name: string, model: ResourceModel, datastore: Datastore) {
-  const fields = Object.entries(model.shape).flatMap(([field, schema]) => (uniqueMark(schema) ? [field] : []))
-
-  await datastore.enforceUnique(name, fields)
 }

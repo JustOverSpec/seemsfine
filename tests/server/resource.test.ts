@@ -52,6 +52,43 @@ test('enforce the unique mark through wrappers on the normalized value', async (
   })
 })
 
+test('a pipe uses the output uniqueness setting and falls back to the input when absent', async () => {
+  const unique = Order.shape.reference
+  const shared = z.string().meta({ constraints: { unique: false } })
+  const byInput = app.resource('by-input', Order.extend({ reference: unique.pipe(z.string()) }))
+  const byOutput = app.resource('by-output', Order.extend({ reference: shared.pipe(unique) }))
+  const repeated = app.resource('repeated', Order.extend({ reference: unique.pipe(shared) }))
+
+  await app.open()
+
+  for (const orders of [byInput, byOutput]) {
+    await orders.create(first)
+    await expect(orders.create({ ...first, reference: 'A123' })).rejects.toMatchObject({
+      status: 409,
+      detail: 'reference',
+    })
+  }
+
+  await repeated.create(first)
+  await expect(repeated.create(first)).resolves.toMatchObject({ reference: 'A123' })
+})
+
+test('a wrapper can remove the last unique constraint when a datastore is reused', async () => {
+  await app.open()
+  await orders.create(first)
+  await expect(orders.create(first)).rejects.toMatchObject({ status: 409, detail: 'reference' })
+  await app.close()
+
+  app = new FineServer({ datastore: store })
+  const model = Order.extend({
+    reference: Order.shape.reference.optional().meta({ constraints: { unique: false } }),
+  })
+  const reopened = app.resource('orders', model)
+
+  await app.open()
+  await expect(reopened.create(first)).resolves.toMatchObject({ reference: 'A123' })
+})
+
 test('get returns only model fields and treats absent IDs as missing', async () => {
   await app.open()
   const order = await orders.create(first)
