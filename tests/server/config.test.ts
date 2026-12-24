@@ -7,9 +7,18 @@ test('deployment defaults to Solo', () => {
   expect(parseConfig({}).deploymentMode).toBe('SOLO')
 })
 
-test('unsupported deployment modes fail at startup', () => {
-  expect(() => parseConfig({ FINE_DEPLOYMENT_MODE: 'MULTI' })).toThrow(ConfigurationError)
-  expect(() => parseConfig({ FINE_DEPLOYMENT_MODE: 'MULTI' })).toThrow('FINE_DEPLOYMENT_MODE')
+test('the deployment domain defaults locally and normalizes configured hostnames', () => {
+  expect(parseConfig({}).deploymentDomain).toBe('seemsfine.localhost')
+  expect(parseConfig({ FINE_DEPLOYMENT_DOMAIN: ' Example.COM ' }).deploymentDomain).toBe('example.com')
+})
+
+test('Multi is an explicit deployment mode', () => {
+  expect(parseConfig({ FINE_DEPLOYMENT_MODE: ' MULTI ' }).deploymentMode).toBe('MULTI')
+})
+
+test.each(['BASIC', 'ENV_ONLY', 'TENANT_ONLY', 'FULL', 'solo', 'multi'])('rejects unsupported mode %s', (mode) => {
+  expect(() => parseConfig({ FINE_DEPLOYMENT_MODE: mode })).toThrow(ConfigurationError)
+  expect(() => parseConfig({ FINE_DEPLOYMENT_MODE: mode })).toThrow('FINE_DEPLOYMENT_MODE')
 })
 
 test.each(['', '   ', ' SOLO '])('deployment trims whitespace and treats blanks as unset (%j)', (mode) => {
@@ -41,6 +50,9 @@ test.each(['127.0.0.1', '::1'])('the server accepts %s and a numeric port overri
 })
 
 test.each([
+  ['FINE_DEPLOYMENT_DOMAIN', 'http://example.com'],
+  ['FINE_DEPLOYMENT_DOMAIN', 'example.com:3000'],
+  ['FINE_DEPLOYMENT_DOMAIN', '-bad.example'],
   ['FINE_SERVER_SILENT_STARTUP', 'TRUE'],
   ['FINE_SERVER_SILENT_STARTUP', '1'],
   ['FINE_SERVER_LISTEN_IP', 'localhost'],
@@ -53,6 +65,7 @@ test.each([
 })
 
 test.each([
+  'FINE_DEPLOYMENT_DOMAIN',
   'FINE_DATASTORE_CONNECTION_ERROR_ACTION',
   'FINE_SERVER_LOG_LIBRARY',
   'FINE_SERVER_LOG_FORMAT',
