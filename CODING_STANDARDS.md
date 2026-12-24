@@ -8,15 +8,60 @@ These are the conventions specific to SeemsFine. See [Contributing to SeemsFine]
 | --- | --- | --- |
 | Product name | SeemsFine | SeemsFine documentation |
 | Package imports | Lowercase | `seemsfine`, `seemsfine/config` |
-| Framework classes and types | `Fine` followed by the responsibility in PascalCase | `FineServer`, `FineConfig` |
+| Primary framework entry points and foundational base classes | Prefix the PascalCase name with `Fine` | `FineServer`, `FineConfig`, `FineError` |
+| Supporting classes, interfaces, types, models and implementation details | Use descriptive names without the `Fine` prefix | `Collection`, `Controller`, `Domain` |
 | Environment variables | `FINE_` followed by uppercase words separated by underscores | `FINE_DEPLOYMENT_MODE` |
 | Variables, functions and properties | camelCase | `app`, `config`, `deploymentMode` |
 
-## Layout and public API
+Public visibility alone does not warrant the `Fine` prefix.
 
-Keep server code in `src/server/` and configuration in `src/server/config/`. Declare package entry points in `package.json`. Export public APIs through each directory’s `index.ts`, except for `seemsfine/services`, which exposes the service getters directly from `src/server/services.ts`.
+## Architecture for new work
 
-`FineServer` extends `Hono` directly. Use the inherited routing, middleware and request methods. Keep numbered [examples](examples/01-hello-world.ts) in `examples/` and import the package as a downstream app would.
+Use this terminology and layout as features need them. The names below describe the intended design. Leave existing files and APIs in place unless the agreed change includes moving or replacing them.
+
+Prefer native Hono and Zod APIs. Keep application code readable and add abstractions only when they solve a concrete problem.
+
+### Models and records
+
+A **resource** is a Zod schema describing one kind of application data, such as an order. A **record** is one persisted instance of that resource. A **collection** declares how the application exposes a resource over HTTP.
+
+Group plain Zod schemas under `src/models/` by responsibility. Keep models independent of the server, controllers, HTTP handling and datastore implementations.
+
+- Use `resources/resource.ts` for the base resource schema and `resources/constraints.ts` for constraint definitions.
+- Use `web/query-params.ts` and `web/response.ts` for the shapes of query parameters and responses. Keep parsing requests and building responses in `src/web/`.
+
+Export the schema and its inferred type under the same name, as in [the Order example](examples/06-data-models.ts). Compose schemas with Zod, preserve refinements and transforms, and split long validation chains across lines. Attach descriptions, examples and constraints to the fields they describe. Declaring a unique constraint in metadata lets the datastore enforce it across records. Parsing one record cannot establish uniqueness.
+
+### Collections and requests
+
+`FineServer` extends `Hono` directly. Use the inherited routing, middleware and request methods. Give people, applications and agents one HTTP API, including in-process calls through `app.request()`. Avoid adding a parallel execution context or a second CRUD interface for collections.
+
+1. Define `Collection` in `src/server/collection.ts`. Let applications supply a resource schema and explicitly override the default validators, path and controller.
+2. Register standard collection routes directly in `FineServer.register()`, without a separate routes file.
+3. Use middleware in `src/middleware/` to set `requestId`, `logger` and `elapsedMs` on Hono's typed `Context` (`c`), plus the resolved `domain` where applicable. Pass `c` straight to the controller. Resolve additional data and required tenant scope only when the operation needs them.
+4. Authorize each action explicitly and deny access by default. Resolving a domain identifies where the request belongs and grants no permissions. In Multi, derive tenant scope from the trusted domain and reject tenant operations without a valid tenant ID. Never accept tenant ownership from the request body or fall back to unscoped access.
+5. In `src/controllers/controller.ts`, have `Controller` validate inputs, perform CRUD through the datastore and filter output consistently for individual records and lists. Expose only permitted fields and avoid reapplying transforms to stored values.
+
+**Current API.** The [persistence example](examples/07-model-persistence.ts) uses `app.resource()` today. Its returned handle is for trusted application code. Direct calls bypass HTTP authorization and require `forTenant(tenantId)` in Multi. The example allows every HTTP action for a local Solo demo only.
+
+### Dependencies and responsibilities
+
+The server wires the parts together. Controllers use models, web helpers and datastore contracts. Keep dependencies pointing toward those shared definitions so persistence and HTTP handling can change independently.
+
+| Location under `src/` | Responsibility |
+| --- | --- |
+| `server/` | Server lifecycle, shared services and collection registration. |
+| `web/` | Parse HTTP requests, build pagination links and response envelopes, and handle errors by translating them into HTTP responses. |
+| `datastores/` | Isolate persistence by tenant and enforce constraints declared by models. Keep Hono contexts, HTTP parsing and response formatting out of this layer. |
+| `logging/` | Provide loggers and their backends. Middleware attaches the request logger. |
+| `config/` | Define and validate configuration. The current implementation is in [server/config](src/server/config/). |
+| `errors/` | Define shared error classes. They currently live in [server/errors](src/server/errors/errors.ts). |
+
+## Public API and lifecycle
+
+Declare package entry points in `package.json`. Export public APIs through each directory’s `index.ts`, except for `seemsfine/services`, which exposes the service getters directly from `src/server/services.ts`.
+
+Keep numbered [examples](examples/01-hello-world.ts) in `examples/` and import the package as a downstream app would.
 
 Use the `#` subpath imports in `package.json` for shared modules in framework code and tests. Keep nearby imports relative. Use public package names in examples and tests of package exports.
 
@@ -30,7 +75,7 @@ Import shared services (`getConfig`, `getLogger` and `getDatastore`) from `#serv
 
 Use strict TypeScript, indent with two spaces, use single quotes and target 120 columns. Omit optional semicolons. Separate type imports from value imports and put types first in each group. Group runtime and Hono imports, other packages, then local modules.
 
-Prefer classes for framework objects such as `FineServer` and `FineConfig`. Keep the behaviour that manages an object’s state with that object. Use interfaces for capabilities such as `LoggerBackend` and type aliases for plain data.
+Prefer classes for framework objects such as `FineServer` and `FineConfig`. Keep the behavior that manages an object’s state with that object. Use interfaces for capabilities such as `LoggerBackend` and type aliases for plain data.
 
 ## Tests
 
