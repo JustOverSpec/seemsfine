@@ -15,7 +15,7 @@ export type FineRequestVariables = RequestIdVariables & {
 const resolveId = requestId()
 const initialized = new WeakSet<Context>()
 
-/** Give downstream handlers a request ID, a scoped logger and an elapsed timer. */
+/** Give downstream handlers a request ID, a request logger and an elapsed timer. */
 export function requestContext(logger: Logger): MiddlewareHandler<{ Variables: FineRequestVariables }> {
   return (c, next) => {
     // Hono's route() can run multiple request context handlers on the same context.
