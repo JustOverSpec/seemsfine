@@ -22,13 +22,13 @@ function outputField(source: z.core.$ZodType | undefined, output: z.core.$ZodTyp
 
   // Clone containers so their output checks still apply to the projected values.
   if (output instanceof z.ZodArray && source instanceof z.ZodArray) {
-    return output.clone({ ...output.def, element: outputField(source.element, output.element) })
+    return z.clone(output, { ...output.def, element: outputField(source.element, output.element) })
   }
-  if (output instanceof z.ZodOptional && source instanceof z.ZodOptional) {
-    return output.clone({ ...output.def, innerType: outputField(source.unwrap(), output.unwrap()) })
-  }
-  if (output instanceof z.ZodNullable && source instanceof z.ZodNullable) {
-    return output.clone({ ...output.def, innerType: outputField(source.unwrap(), output.unwrap()) })
+  if (
+    (output instanceof z.ZodOptional && source instanceof z.ZodOptional) ||
+    (output instanceof z.ZodNullable && source instanceof z.ZodNullable)
+  ) {
+    return z.clone(output, { ...output.def, innerType: outputField(source.unwrap(), output.unwrap()) })
   }
 
   return output
@@ -71,16 +71,15 @@ export class Collection<M extends ResourceModel = ResourceModel> {
     }
     this.controller = options.controller ?? new Controller()
 
-    const fields = z.strictObject(this.schema.shape)
+    const shape: z.ZodRawShape = this.schema.shape
+    const fields = z.strictObject(shape)
     const writable = fields.omit({ id: true, createdAt: true, updatedAt: true })
+    const output =
+      options.outputValidator ?? (Object.hasOwn(shape, 'password') ? fields.omit({ password: true }) : fields)
 
     this.#overrides = { create: options.createInputValidator, update: options.updateInputValidator }
-    this.createInputValidator = options.createInputValidator ?? writable
-    this.updateInputValidator = options.updateInputValidator ?? writable.partial()
-    const shape: z.ZodRawShape = this.schema.shape
-    const output =
-      options.outputValidator ??
-      z.object(Object.fromEntries(Object.entries(shape).filter(([key]) => key !== 'password')))
+    this.createInputValidator = this.#overrides.create ?? writable
+    this.updateInputValidator = this.#overrides.update ?? writable.partial()
 
     // A replaced output field can redact its stored value. Queries must not reveal it indirectly.
     this.queryFields = new Set(Object.keys(output.shape).filter((key) => output.shape[key] === shape[key]))
