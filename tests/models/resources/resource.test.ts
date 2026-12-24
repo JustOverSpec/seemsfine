@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { z } from 'zod'
 
-import { Resource } from '#models'
+import { Resource } from 'seemsfine/models'
 
 const resource = {
   id: '123e4567-e89b-12d3-a456-426614174000',
@@ -42,7 +42,7 @@ test('descriptions may be absent, null or 1 to 128 characters long', () => {
 })
 
 test('the order example normalizes references, defaults quantities and rejects nonpositive totals', async () => {
-  const { Order } = await import('../../examples/06-data-models.ts')
+  const { Order } = await import('../../../examples/06-data-models.ts')
   const order = { ...resource, reference: '  A123 ', total: 5 }
 
   expect(Order.parse(order)).toEqual({ ...resource, reference: 'A123', total: 5, quantity: 1 })

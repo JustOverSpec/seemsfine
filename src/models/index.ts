@@ -1,4 +1,2 @@
-// Type-check constraint metadata even when the application imports only the model package.
-import type {} from '../datastores/record-constraints.ts'
-
-export { Resource } from './seemsfine/resource.ts'
+export type { ResourceFieldConstraints, ResourceSchemaConstraints } from './resources/constraints.ts'
+export { Resource } from './resources/resource.ts'
