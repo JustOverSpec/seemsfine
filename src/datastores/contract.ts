@@ -1,5 +1,9 @@
 import { z } from 'zod'
 
+import { ListFilter, ListSort } from '#models'
+
+export type { ListFilter, ListSort } from '#models'
+
 export type DatastoreScope = { solo: true; tenantId?: never } | { tenantId: string; solo?: never }
 
 /**
@@ -36,20 +40,6 @@ export const DatastoreRecord = z.custom<{ id: string; [field: string]: z.infer<z
 })
 
 export type DatastoreRecord = z.infer<typeof DatastoreRecord>
-
-const ListFilter = z.object({
-  field: z.string(),
-  value: z.union([z.string(), z.number(), z.boolean()]),
-})
-
-export type ListFilter = z.infer<typeof ListFilter>
-
-const ListSort = z.object({
-  field: z.string(),
-  descending: z.boolean(),
-})
-
-export type ListSort = z.infer<typeof ListSort>
 
 export const ListPage = z.object({
   offset: z.int().nonnegative(),

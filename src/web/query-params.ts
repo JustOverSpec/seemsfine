@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
-import type { ListFilter, ListSort } from '#datastores'
+import type { ListFilter, ListSort } from '#models'
 import { InputValidationError } from '#errors'
+import { QueryParams } from '#models'
 
 type JsonSchema = z.core.JSONSchema.BaseSchema
 
@@ -109,51 +110,15 @@ export function readListQuery(query: URLSearchParams, fields: ComparableFields) 
     filters.push({ field, value })
   }
 
-  const number = pageValue(query, 'page[number]', 1, Number.MAX_SAFE_INTEGER)
-  const size = pageValue(query, 'page[size]', 20, 100)
+  const number = query.get('page[number]') ?? undefined
+  const size = query.get('page[size]') ?? undefined
+  const result = QueryParams.safeParse({ page: { number, size }, filters, sort })
 
-  return { page: { number, size }, filters, sort }
-}
+  if (!result.success) {
+    const field = result.error.issues[0]?.path[1]
 
-/** Require a positive decimal integer, without signs, exponents or fractional parts. */
-function pageValue(query: URLSearchParams, name: string, fallback: number, max: number) {
-  const text = query.get(name)
-
-  if (text === null) return fallback
-  const value = Number(text)
-
-  if (!/^\d+$/.test(text) || value < 1 || value > max) throw new InputValidationError(422, 'invalid page', name)
-
-  return value
-}
-
-/** Describes a page by its position among all the records, and links to the pages around it. */
-export function describePage(url: URL, page: { number: number; size: number }, totalItems: number) {
-  const totalPages = Math.ceil(totalItems / page.size)
-  const hasNextPage = page.number < totalPages
-
-  // A page past the end leads back to the last one that exists.
-  const prev = Math.min(page.number - 1, totalPages)
-  const hasPrevPage = prev > 0
-
-  /** Addresses another page with the same path and query, so that parameters the app itself uses are kept. */
-  function link(number: number) {
-    const query = new URLSearchParams(url.search)
-
-    query.set('page[number]', String(number))
-    query.set('page[size]', String(page.size))
-
-    return `${url.pathname}?${query}`
+    throw new InputValidationError(422, 'invalid page', `page[${String(field)}]`)
   }
 
-  return {
-    links: {
-      self: link(page.number),
-      first: link(1),
-      last: link(Math.max(totalPages, 1)),
-      prev: hasPrevPage ? link(prev) : null,
-      next: hasNextPage ? link(page.number + 1) : null,
-    },
-    meta: { pagination: { page, totalItems, totalPages, hasNextPage, hasPrevPage } },
-  }
+  return result.data
 }

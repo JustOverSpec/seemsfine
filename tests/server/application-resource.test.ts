@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import type { ResourceOptions } from '#server'
 import { SqliteDatastore } from '#datastores'
+import { JsonApiErrorResponse, JsonApiListResponse, JsonApiResponse } from '#models'
 import { FineServer } from '#server'
 import { Order } from '../../examples/06-data-models.ts'
 
@@ -50,7 +51,7 @@ test('an authorized POST persists parsed data for programmatic use', async () =>
   const response = await app.request('/orders', { method: 'POST', body: JSON.stringify(order) })
 
   expect(response.status).toBe(201)
-  const { data } = z.object({ data: Order }).parse(await response.json())
+  const { data } = JsonApiResponse.extend({ data: Order }).parse(await response.json())
 
   expect(data).toMatchObject({ ...order, reference: 'A123', quantity: 1 })
   expect(await orders.get(data.id)).toEqual(data)
@@ -98,16 +99,13 @@ test('list links preserve typed filters, descending sort and page size across re
   const response = await app.request('/orders?filter[quantity]=1&sort=-total&page[size]=1')
 
   expect(response.status).toBe(200)
-  const page = z
-    .object({
-      data: z.array(Order),
-      links: z.object({
-        next: z.string(),
-        prev: z.null(),
-      }),
-      meta: z.unknown(),
-    })
-    .parse(await response.json())
+  const page = JsonApiListResponse.extend({
+    data: z.array(Order),
+    links: JsonApiListResponse.shape.links.extend({
+      next: z.string(),
+      prev: z.null(),
+    }),
+  }).parse(await response.json())
 
   expect(page.data).toEqual([second])
   expect(page.meta).toEqual({
@@ -117,6 +115,42 @@ test('list links preserve typed filters, descending sort and page size across re
     data: [first],
     links: { next: null, prev: expect.any(String) },
   })
+})
+
+test('page links preserve repeated application parameters and lead back from pages past the end', async () => {
+  const { app, orders } = await serve({ authorize: () => true })
+  const path = '/orders?tag=a&tag=b%26c&page[number]=3'
+  const empty = JsonApiListResponse.parse(await (await app.request(path)).json())
+
+  expect(empty.meta.pagination).toEqual({
+    page: { number: 3, size: 20 },
+    totalItems: 0,
+    totalPages: 0,
+    hasNextPage: false,
+    hasPrevPage: false,
+  })
+  expect(empty.links.prev).toBeNull()
+  expect(empty.links.last).toBe('/orders?tag=a&tag=b%26c&page%5Bnumber%5D=1&page%5Bsize%5D=20')
+  const created = await orders.create(order)
+  const page = JsonApiListResponse.parse(await (await app.request(path)).json())
+
+  expect(page.links.prev).toBe(empty.links.last)
+  expect(await (await app.request(empty.links.last)).json()).toMatchObject({ data: [created] })
+})
+
+test('query validation identifies the original parameter without exposing its value', async () => {
+  const { app } = await serve({ authorize: () => true })
+
+  for (const [query, title, detail] of [
+    ['page[number]=NaN', 'invalid page', 'page[number]'],
+    ['page[size]=', 'invalid page', 'page[size]'],
+    ['filter[total]=1&filter[total]=2', 'repeated query parameter', 'filter[total]'],
+  ] as const) {
+    const response = await app.request(`/orders?${query}`)
+
+    expect(response.status).toBe(422)
+    expect(JsonApiErrorResponse.parse(await response.json())).toEqual({ errors: [{ status: 422, title, detail }] })
+  }
 })
 
 test('list validates reserved query parameters and page boundaries', async () => {
