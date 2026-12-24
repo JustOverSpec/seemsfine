@@ -20,13 +20,13 @@ Keep server code in `src/server/` and configuration in `src/server/config/`. Exp
 
 ## Configuration
 
-Import `config` from `seemsfine/config` where a setting is used. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `parseConfig(process.env)`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
+Import `config` from `seemsfine/config` where a setting is used. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `new FineConfig()`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
 
 ## TypeScript
 
 Use strict TypeScript, indent with two spaces, use single quotes and target 120 columns. Omit optional semicolons. Separate type imports from value imports and put types first in each group. Group runtime and Hono imports, other packages, then local modules.
 
-Prefer functions to construct values and type aliases to describe data. For example, `parseConfig` returns a `FineConfig`. Use interfaces for capabilities, as logger factories do when they return a `LoggerBackend`. Use a class when it offers a concrete advantage, such as `FineServer` extending `Hono` to inherit its routing API.
+Prefer classes for framework objects such as `FineServer` and `FineConfig`. Keep the behaviour that manages an object’s state with that object. Use interfaces for capabilities such as `LoggerBackend` and type aliases for plain data.
 
 ## Tests
 

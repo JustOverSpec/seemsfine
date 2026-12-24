@@ -32,26 +32,29 @@ function formatRow(variable: string, value: string, source: string): string {
 }
 
 type Setting = (typeof variables)[keyof typeof variables]
-export type FineConfig = {
+type ConfigValues = {
   readonly [Entry in Setting as Entry['name']]: output<Entry['schema']>
 }
 
-/** Validates the supplied environment, treating blank settings as unset. */
-export function parseConfig(env: Readonly<Record<string, string | undefined>>): FineConfig {
-  const entries = Object.entries(variables).map(([variable, { name, schema }]) => {
-    const parsed = schema.safeParse(env[variable]?.trim() || undefined)
+export interface FineConfig extends ConfigValues {}
 
-    if (!parsed.success) throw new ConfigurationError(500, `Invalid configuration: ${variable}`)
+// biome-ignore lint/suspicious/noUnsafeDeclarationMerging: The constructor assigns every schema-derived setting.
+export class FineConfig {
+  /** Validates the supplied environment, treating blank settings as unset. */
+  constructor(env: Readonly<Record<string, string | undefined>> = process.env) {
+    for (const [variable, { name, schema }] of Object.entries(variables)) {
+      const parsed = schema.safeParse(env[variable]?.trim() || undefined)
 
-    return [name, parsed.data] as const
-  })
+      if (!parsed.success) throw new ConfigurationError(500, `Invalid configuration: ${variable}`)
 
-  return Object.fromEntries(entries) as FineConfig
+      Object.assign(this, { [name]: parsed.data })
+    }
+  }
 }
 
 /** Validate every setting together and print the optional report only after validation succeeds. */
 function loadConfig(): FineConfig {
-  const settings = Object.freeze(parseConfig(process.env))
+  const settings = Object.freeze(new FineConfig())
 
   if (!settings.serverSilentStartup) {
     const rows = Object.entries(variables).map(([variable, { name }]) => {

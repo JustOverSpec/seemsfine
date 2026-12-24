@@ -1,28 +1,39 @@
 import { expect, test } from 'bun:test'
 
 import { ConfigurationError } from 'seemsfine'
-import { parseConfig } from 'seemsfine/config'
+import { FineConfig } from 'seemsfine/config'
 
 test('deployment defaults to Solo', () => {
-  expect(parseConfig({}).deploymentMode).toBe('SOLO')
+  expect(new FineConfig({}).deploymentMode).toBe('SOLO')
+})
+
+test('FineConfig reads the process environment when no argument is supplied', () => {
+  const script = "import { FineConfig } from 'seemsfine'; console.log(new FineConfig().serverListenPort)"
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SERVER_LISTEN_PORT: '4100', FINE_SERVER_SILENT_STARTUP: 'false' },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  expect(result.stdout.toString().trim()).toBe('4100')
+  expect(result.stderr.toString()).toBe('')
 })
 
 test('the deployment domain defaults locally and normalizes configured hostnames', () => {
-  expect(parseConfig({}).deploymentDomain).toBe('seemsfine.localhost')
-  expect(parseConfig({ FINE_DEPLOYMENT_DOMAIN: ' Example.COM ' }).deploymentDomain).toBe('example.com')
+  expect(new FineConfig({}).deploymentDomain).toBe('seemsfine.localhost')
+  expect(new FineConfig({ FINE_DEPLOYMENT_DOMAIN: ' Example.COM ' }).deploymentDomain).toBe('example.com')
 })
 
 test('Multi is an explicit deployment mode', () => {
-  expect(parseConfig({ FINE_DEPLOYMENT_MODE: ' MULTI ' }).deploymentMode).toBe('MULTI')
+  expect(new FineConfig({ FINE_DEPLOYMENT_MODE: ' MULTI ' }).deploymentMode).toBe('MULTI')
 })
 
 test.each(['BASIC', 'ENV_ONLY', 'TENANT_ONLY', 'FULL', 'solo', 'multi'])('rejects unsupported mode %s', (mode) => {
-  expect(() => parseConfig({ FINE_DEPLOYMENT_MODE: mode })).toThrow(ConfigurationError)
-  expect(() => parseConfig({ FINE_DEPLOYMENT_MODE: mode })).toThrow('FINE_DEPLOYMENT_MODE')
+  expect(() => new FineConfig({ FINE_DEPLOYMENT_MODE: mode })).toThrow(ConfigurationError)
+  expect(() => new FineConfig({ FINE_DEPLOYMENT_MODE: mode })).toThrow('FINE_DEPLOYMENT_MODE')
 })
 
 test.each(['', '   ', ' SOLO '])('deployment trims whitespace and treats blanks as unset (%j)', (mode) => {
-  expect(parseConfig({ FINE_DEPLOYMENT_MODE: mode }).deploymentMode).toBe('SOLO')
+  expect(new FineConfig({ FINE_DEPLOYMENT_MODE: mode }).deploymentMode).toBe('SOLO')
 })
 
 test('loading the example rejects an unsupported environment before serving requests', () => {
@@ -36,14 +47,14 @@ test('loading the example rejects an unsupported environment before serving requ
 })
 
 test('the server listens on all IPv4 interfaces and port 3000 by default', () => {
-  const config = parseConfig({})
+  const config = new FineConfig({})
 
   expect(config.serverListenIp).toBe('0.0.0.0')
   expect(config.serverListenPort).toBe(3000)
 })
 
 test.each(['127.0.0.1', '::1'])('the server accepts %s and a numeric port override', (ip) => {
-  const config = parseConfig({ FINE_SERVER_LISTEN_IP: ip, FINE_SERVER_LISTEN_PORT: ' 8081 ' })
+  const config = new FineConfig({ FINE_SERVER_LISTEN_IP: ip, FINE_SERVER_LISTEN_PORT: ' 8081 ' })
 
   expect(config.serverListenIp).toBe(ip)
   expect(config.serverListenPort).toBe(8081)
@@ -61,7 +72,7 @@ test.each([
   ['FINE_SERVER_LISTEN_PORT', '3000.5'],
   ['FINE_SERVER_LISTEN_PORT', 'not-a-number'],
 ])('invalid %s value %s fails at startup', (key, value) => {
-  expect(() => parseConfig({ [key]: value })).toThrow(key)
+  expect(() => new FineConfig({ [key]: value })).toThrow(key)
 })
 
 test.each([
@@ -113,8 +124,11 @@ test('the shared config reports validated settings once across both exports, eve
 })
 
 test('startup is silent by default and parsing an explicit environment never prints a report', () => {
-  const script =
-    "import { config, parseConfig } from 'seemsfine/config'; parseConfig({ FINE_SERVER_SILENT_STARTUP: 'false' }); void config.serverListenPort"
+  const script = `
+    import { config, FineConfig } from 'seemsfine/config'
+    new FineConfig({ FINE_SERVER_SILENT_STARTUP: 'false' })
+    void config.serverListenPort
+  `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], { env: {} })
 
   expect(result.exitCode).toBe(0)
@@ -139,25 +153,25 @@ test('the startup report wraps long IPv6 addresses within 80 columns', () => {
 })
 
 test('datastore connection failures respond by default and can opt into exit', () => {
-  expect(parseConfig({}).datastoreConnectionErrorAction).toBe('respond')
-  expect(parseConfig({ FINE_DATASTORE_CONNECTION_ERROR_ACTION: 'exit' }).datastoreConnectionErrorAction).toBe('exit')
+  expect(new FineConfig({}).datastoreConnectionErrorAction).toBe('respond')
+  expect(new FineConfig({ FINE_DATASTORE_CONNECTION_ERROR_ACTION: 'exit' }).datastoreConnectionErrorAction).toBe('exit')
 })
 
 test('the datastore defaults to SQLite and accepts a trimmed backend name', () => {
-  expect(parseConfig({}).datastoreBackend).toBe('sqlite')
-  expect(parseConfig({ FINE_DATASTORE_BACKEND: ' sqlite ' }).datastoreBackend).toBe('sqlite')
+  expect(new FineConfig({}).datastoreBackend).toBe('sqlite')
+  expect(new FineConfig({ FINE_DATASTORE_BACKEND: ' sqlite ' }).datastoreBackend).toBe('sqlite')
 })
 
 test('SQLite uses the local runtime directory unless a path is supplied', () => {
-  expect(parseConfig({}).sqlitePath).toBe('.runtime/seemsfine.sqlite')
-  expect(parseConfig({ FINE_SQLITE_PATH: '   ' }).sqlitePath).toBe('.runtime/seemsfine.sqlite')
-  expect(parseConfig({ FINE_SQLITE_PATH: ' :memory: ' }).sqlitePath).toBe(':memory:')
+  expect(new FineConfig({}).sqlitePath).toBe('.runtime/seemsfine.sqlite')
+  expect(new FineConfig({ FINE_SQLITE_PATH: '   ' }).sqlitePath).toBe('.runtime/seemsfine.sqlite')
+  expect(new FineConfig({ FINE_SQLITE_PATH: ' :memory: ' }).sqlitePath).toBe(':memory:')
 })
 
 test('imports and key enumeration leave the environment untouched until a setting is read', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { config, FineServer, parseConfig } from 'seemsfine'
+    import { config, FineConfig, FineServer } from 'seemsfine'
     import 'seemsfine/config'
     import 'seemsfine/datastores'
     import 'seemsfine/middleware'
@@ -166,7 +180,7 @@ test('imports and key enumeration leave the environment untouched until a settin
     app.get('/', c => c.text('not ready'))
     assert.equal((await app.request('/')).status, 503)
     assert.ok(Object.isFrozen(config))
-    assert.deepEqual(Object.keys(config), Object.keys(parseConfig({})))
+    assert.deepEqual(Object.keys(config), Object.keys(new FineConfig({})))
   `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
     env: { FINE_DEPLOYMENT_MODE: 'invalid', FINE_SQLITE_PATH: import.meta.dir, FINE_SERVER_SILENT_STARTUP: 'false' },
