@@ -1,6 +1,13 @@
 import { z } from 'zod'
 
 export const serverVariables = {
+  FINE_SERVER_SILENT_STARTUP: {
+    name: 'serverSilentStartup',
+    schema: z
+      .stringbool({ truthy: ['true'], falsy: ['false'], case: 'sensitive' })
+      .prefault('true')
+      .describe('Suppress the startup configuration report on stderr without disabling application logs.'),
+  },
   FINE_SERVER_LISTEN_IP: {
     name: 'serverListenIp',
     schema: z

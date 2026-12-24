@@ -8,7 +8,7 @@ function runLogger(script: string, env: Record<string, string> = {}) {
   const result = Bun.spawnSync(
     [process.execPath, '--no-env-file', '-e', `import { logger } from 'seemsfine'; ${script}`],
     {
-      env,
+      env: { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
     },
   )
 

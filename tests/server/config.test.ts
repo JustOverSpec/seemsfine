@@ -39,6 +39,8 @@ test.each(['127.0.0.1', '::1'])('the server accepts %s and a numeric port overri
 })
 
 test.each([
+  ['FINE_SERVER_SILENT_STARTUP', 'TRUE'],
+  ['FINE_SERVER_SILENT_STARTUP', '1'],
   ['FINE_SERVER_LISTEN_IP', 'localhost'],
   ['FINE_SERVER_LISTEN_PORT', '0'],
   ['FINE_SERVER_LISTEN_PORT', '65536'],
@@ -52,11 +54,59 @@ test.each(['FINE_SERVER_LOG_LIBRARY', 'FINE_SERVER_LOG_FORMAT', 'FINE_SERVER_LOG
   'invalid %s prevents application startup',
   (key) => {
     const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', "import 'seemsfine'"], {
-      env: { [key]: 'invalid' },
+      env: { FINE_SERVER_SILENT_STARTUP: 'false', [key]: 'invalid' },
     })
 
     expect(result.exitCode).not.toBe(0)
     expect(result.stderr.toString()).toContain(`Invalid configuration: ${key}`)
+    expect(result.stderr.toString()).not.toContain('Environment Variable')
     expect(result.stdout.toString()).toBe('')
   },
 )
+
+test('the shared config reports validated settings once across both exports, even with silent application logs', () => {
+  const script = [
+    "import { config } from 'seemsfine/config'",
+    "import { config as serverConfig } from 'seemsfine'",
+    'if (config !== serverConfig) throw new Error("Expected one shared config")',
+  ].join('\n')
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: {
+      FINE_SERVER_SILENT_STARTUP: 'false',
+      FINE_DEPLOYMENT_MODE: '  ',
+      FINE_SERVER_LISTEN_PORT: ' 08081 ',
+      FINE_SERVER_LOG_LEVEL: 'silent',
+    },
+  })
+  const table = result.stderr.toString()
+
+  expect(result.exitCode).toBe(0)
+  expect(result.stdout.toString()).toBe('')
+  expect(table.match(/Environment Variable\s+Value\s+Source/g)).toHaveLength(1)
+  expect(table).toMatch(/FINE_SERVER_SILENT_STARTUP\s+false\s+environ/)
+  expect(table).toMatch(/FINE_DEPLOYMENT_MODE\s+SOLO\s+default/)
+  expect(table).toMatch(/FINE_SERVER_LISTEN_PORT\s+8081\s+environ/)
+  expect(table).toMatch(/FINE_SERVER_LOG_LEVEL\s+silent\s+environ/)
+})
+
+test('startup is silent by default and parsing an explicit environment never prints a report', () => {
+  const script = "import { parseConfig } from 'seemsfine/config'; parseConfig({ FINE_SERVER_SILENT_STARTUP: 'false' })"
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], { env: {} })
+
+  expect(result.exitCode).toBe(0)
+  expect(result.stdout.toString()).toBe('')
+  expect(result.stderr.toString()).toBe('')
+})
+
+test('the startup report wraps long IPv6 addresses within 80 columns', () => {
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', "import 'seemsfine/config'"], {
+    env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SERVER_LISTEN_IP: '2001:0db8:1234:5678:90ab:cdef:1234:5678' },
+  })
+  const table = result.stderr.toString()
+
+  expect(result.exitCode).toBe(0)
+  expect(table).toContain(
+    `${'FINE_SERVER_LISTEN_IP'.padEnd(39)} 2001:0db8:1234:5678:90ab:cdef:12 environ\n${' '.repeat(40)}34:5678\n`,
+  )
+  expect(table.split('\n').every((line) => Bun.stringWidth(line) <= 80)).toBe(true)
+})
