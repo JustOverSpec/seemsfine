@@ -1,75 +1,89 @@
-import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
-import type { FineDomain, FineRequestVariables } from '#middleware'
+import type { Domain, RequestContext } from '#middleware'
 import type { ComparableFields } from '#web'
-import type { FineResource, ResourceModel } from './resource.ts'
+import type { Collection } from './collection.ts'
 import type { FineServer } from './server.ts'
-import { comparableFields, listPage, listResponse, parseJson, readListQuery, resourceResponse } from '#web'
-
-type ResourceEnv<D extends FineDomain> = { Variables: FineRequestVariables & { domain: D | undefined } }
+import { Controller } from '#controllers'
+import { comparableFields, listResponse, parseJson, readListQuery, resourceResponse } from '#web'
 
 export type ResourceAction = 'list' | 'create' | 'read' | 'update' | 'delete'
 
-export type ResourceOptions<D extends FineDomain = FineDomain> = {
+export type ResourceOptions<D extends Domain = Domain> = {
   /** Only an explicit true permits the action. The policy runs before reading the body, query or record. */
-  authorize?: (c: Context<ResourceEnv<D>>, action: ResourceAction) => boolean | Promise<boolean>
+  authorize?: (c: RequestContext<D>, action: ResourceAction) => boolean | Promise<boolean>
 }
 
-/** Mount the model's routes with a separate authorization decision for each operation. */
-export function registerResource<D extends FineDomain, M extends ResourceModel>(
+/** Mount the collection's routes with a separate authorization decision for each operation. */
+export function registerResource<D extends Domain>(
   app: FineServer<D>,
-  resource: FineResource<M>,
+  collection: Collection,
   { authorize }: ResourceOptions<D> = {},
 ) {
   let comparable: ComparableFields | undefined
-  const path = `/${resource.name}`
+  const { path, controller } = collection
   const item = `${path}/:id` as const
 
-  /** Resolve ownership only from the registered domain, never the request body. */
-  async function authorized(c: Context<ResourceEnv<D>>, action: ResourceAction) {
+  // Both the collection and every ID below it own a GET route.
+  const parent = path.slice(0, path.lastIndexOf('/'))
+
+  for (const route of app.routes) {
+    if (route.method !== 'GET') continue
+    if (
+      route.path === path ||
+      route.path === `${parent}/:id` ||
+      route.path.slice(0, route.path.lastIndexOf('/')) === path
+    ) {
+      throw new TypeError(`Collection path ${path} is already in use`)
+    }
+  }
+
+  /** Reject unapproved actions and missing tenant ownership before processing any input. */
+  async function authorized(c: RequestContext<D>, action: ResourceAction) {
     if ((await authorize?.(c, action)) !== true) throw new HTTPException(403)
-    if (app.config.deploymentMode === 'SOLO') return resource
-    const tenantId = c.get('domain')?.tenantId
-
-    if (typeof tenantId !== 'string' || !tenantId.trim()) throw new HTTPException(403)
-
-    return resource.forTenant(tenantId)
+    Controller.scope(c)
   }
 
   app.post(path, async (c) => {
-    const records = await authorized(c, 'create')
-    // The resource validates the full record after applying its managed fields.
-    const body = (await parseJson(c, z.unknown())) as Parameters<typeof resource.create>[0]
+    await authorized(c, 'create')
+    const body = await parseJson(c, z.unknown())
+    const data = await controller.create(c, collection, body)
 
-    return c.json(resourceResponse(await records.create(body)), 201)
+    return c.json(resourceResponse(await Controller.output(collection, data)), 201)
   })
+
   app.get(path, async (c) => {
-    const collection = await authorized(c, 'list')
+    await authorized(c, 'list')
     const url = new URL(c.req.url)
 
-    comparable ??= comparableFields(resource.model)
+    comparable ??= comparableFields(collection.schema, collection.queryFields)
     const query = readListQuery(url.searchParams, comparable)
-    const result = await collection.list(listPage(query))
+    const result = await controller.list(c, collection, query)
 
-    return c.json(listResponse(url, query.page, result))
+    const records = await Promise.all(result.records.map((record) => Controller.output(collection, record)))
+
+    return c.json(listResponse(url, query.page, { records, total: result.total }))
   })
+
   app.get(item, async (c) => {
-    const records = await authorized(c, 'read')
+    await authorized(c, 'read')
+    const data = await controller.get(c, collection, c.req.param('id'))
 
-    return c.json(resourceResponse(await records.get(c.req.param('id'))))
+    return c.json(resourceResponse(await Controller.output(collection, data)))
   })
+
   app.patch(item, async (c) => {
-    const records = await authorized(c, 'update')
-    const body = (await parseJson(c, z.unknown())) as Parameters<typeof resource.update>[1]
+    await authorized(c, 'update')
+    const body = await parseJson(c, z.unknown())
+    const data = await controller.update(c, collection, c.req.param('id'), body)
 
-    return c.json(resourceResponse(await records.update(c.req.param('id'), body)))
+    return c.json(resourceResponse(await Controller.output(collection, data)))
   })
-  app.delete(item, async (c) => {
-    const records = await authorized(c, 'delete')
 
-    await records.delete(c.req.param('id'))
+  app.delete(item, async (c) => {
+    await authorized(c, 'delete')
+    await controller.delete(c, collection, c.req.param('id'))
 
     return c.body(null, 204)
   })

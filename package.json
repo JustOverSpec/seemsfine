@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/server/index.ts",
+    "./controllers": "./src/controllers/index.ts",
     "./middleware": "./src/middleware/index.ts",
     "./datastores": "./src/datastores/index.ts",
     "./models": "./src/models/index.ts",
@@ -12,6 +13,8 @@
   },
   "imports": {
     "#config": "./src/config/index.ts",
+    "#controllers": "./src/controllers/index.ts",
+    "#controllers/records": "./src/controllers/records.ts",
     "#datastores": "./src/datastores/index.ts",
     "#datastores/constraints": "./src/datastores/constraints.ts",
     "#errors": "./src/errors/index.ts",

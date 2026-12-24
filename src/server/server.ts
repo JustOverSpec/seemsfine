@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { every } from 'hono/combine'
 
 import type { Datastore } from '#datastores'
-import type { FineDomain, FineDomainResolver, FineRequestVariables } from '#middleware'
+import type { Domain, DomainResolver, ServerEnv } from '#middleware'
 import type { Logger } from '../logging/logger.ts'
 import type { ResourceOptions } from './application-resource.ts'
 import type { ResourceModel } from './resource.ts'
@@ -11,17 +11,18 @@ import { openDatastore } from '#datastores'
 import { ensureConstraints } from '#datastores/constraints'
 import { ConfigurationError } from '#errors'
 import { domain, requestContext } from '#middleware'
-import { getConfig, getLogger } from '#services'
+import { getConfig, getDatastore, getLogger } from '#services'
 import { handleError, handleNotFound, serviceUnavailable } from '#web'
 import { claimServer, releaseServer } from './active-server.ts'
 import { registerResource } from './application-resource.ts'
+import { Collection } from './collection.ts'
 import { FineResource } from './resource.ts'
 
-type FineServerOptions<D extends FineDomain> = ConstructorParameters<typeof Hono>[0] & {
+type ServerOptions<D extends Domain> = ConstructorParameters<typeof Hono>[0] & {
   /** Supply a connection that the caller will close. Otherwise the server opens its own. */
   datastore?: Datastore
   /** Look up the registered domain for each Multi request. */
-  resolveDomain?: FineDomainResolver<D>
+  resolveDomain?: DomainResolver<D>
 }
 
 type ServerServices = {
@@ -30,19 +31,17 @@ type ServerServices = {
   middleware: MiddlewareHandler
 }
 
-export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
-  Variables: FineRequestVariables & { domain: D | undefined }
-}> {
+export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
   readonly config = getConfig()
   readonly #supplied?: Datastore
-  readonly #resolveDomain?: FineDomainResolver<D>
+  readonly #resolveDomain?: DomainResolver<D>
   readonly #resources = new Map<string, ResourceModel>()
   #servicesReady?: ServerServices
   #opening?: Promise<ServerServices>
   #closing?: Promise<void>
 
   /** Install the readiness check before any application middleware or routes. */
-  constructor({ datastore, resolveDomain, ...options }: FineServerOptions<D> = {}) {
+  constructor({ datastore, resolveDomain, ...options }: ServerOptions<D> = {}) {
     super(options)
     this.#supplied = datastore
     this.#resolveDomain = resolveDomain
@@ -53,27 +52,38 @@ export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
 
       if (!services) return serviceUnavailable(c)
 
+      c.set('getDatastore', () => {
+        if (this.#servicesReady !== services) throw new Error('The server has closed')
+
+        return getDatastore()
+      })
+
       return services.middleware(c, next)
     })
   }
 
-  /**
-   * Register CRUD routes before app.open() and return a typed handle for trusted application code.
-   * HTTP access is denied unless authorize returns true. Direct calls bypass that policy and require
-   * forTenant(tenantId) in Multi. Each opening installs the model's unique constraints before serving requests.
-   */
-  resource<M extends ResourceModel>(name: string, model: M, options?: ResourceOptions<D>) {
+  /** Register a declaration with an explicit HTTP policy. Access is denied by default. */
+  resource<M extends ResourceModel>(collection: Collection<M>, options?: ResourceOptions<D>): void
+
+  /** Register routes and return a trusted handle. Direct calls bypass HTTP authorization. */
+  resource<M extends ResourceModel>(name: string, model: M, options?: ResourceOptions<D>): FineResource<M>
+
+  /** Register the schema for constraint discovery before startup. */
+  resource<M extends ResourceModel>(
+    source: string | Collection<M>,
+    modelOrOptions?: M | ResourceOptions<D>,
+    options?: ResourceOptions<D>,
+  ) {
     if (this.#opening || this.#closing) throw new Error('Register resources before calling app.open()')
-    if (typeof name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(name)) {
-      throw new TypeError('A resource name must contain only letters, digits, underscores and hyphens')
-    }
+    const collection =
+      source instanceof Collection ? source : new Collection({ name: source, schema: modelOrOptions as M })
+    const { name, schema } = collection
+
     if (this.#resources.has(name)) throw new TypeError(`Resource ${name} is already registered`)
-    const resource = new FineResource(name, model, () => this.datastore)
+    registerResource(this, collection, source instanceof Collection ? (modelOrOptions as ResourceOptions<D>) : options)
+    this.#resources.set(name, schema)
 
-    registerResource(this, resource, options)
-    this.#resources.set(name, model)
-
-    return resource
+    if (typeof source === 'string') return new FineResource(collection, () => this.datastore)
   }
 
   /** Read the configured listen address when the runtime needs it. */

@@ -85,14 +85,24 @@ test.each([true, false])('failed startup releases only server-owned connections 
 test('Multi uses the resolved tenant for HTTP and the same tenant for scoped programmatic access', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { FineServer } from 'seemsfine'
+    import { Collection, FineServer } from 'seemsfine'
+    import { Controller } from 'seemsfine/controllers'
     import { Order } from './examples/06-data-models.ts'
     const app = new FineServer({
       resolveDomain: hostname => ({
         hostname,
-        tenantId: hostname.startsWith('missing.') ? undefined : hostname.split('.')[0],
+        tenantId: hostname.startsWith('missing.')
+          ? undefined
+          : hostname.startsWith('invalid.') ? 'bad' + String.fromCharCode(0) : hostname.split('.')[0],
       }),
     })
+    class CustomController extends Controller {
+      /** A custom read must still require a valid owner. */
+      async get() { return { name: 'custom' } }
+    }
+    const custom = new Collection({ name: 'custom', schema: Order, controller: new CustomController() })
+
+    app.resource(custom, { authorize: () => true })
     const orders = app.resource('orders', Order, { authorize: () => true })
     const input = { name: 'First order', reference: 'A123', total: 5 }
     const post = name => app.request('http://' + name + '.seemsfine.localhost/orders', {
@@ -101,6 +111,9 @@ test('Multi uses the resolved tenant for HTTP and the same tenant for scoped pro
     await app.open()
     try {
       assert.equal((await post('missing')).status, 403)
+      for (const owner of ['missing', 'invalid']) {
+        assert.equal((await app.request('http://' + owner + '.seemsfine.localhost/custom/id')).status, 403)
+      }
       const blue = await post('blue')
       assert.equal(blue.status, 201)
       const { data } = await blue.json()

@@ -29,14 +29,14 @@ function isPlainName(field: string) {
  * Finds the fields a list can filter and sort by: those stored as only text, only numbers or only booleans, or null.
  * This reads every schema a field refers to, so call it once they all exist: Zod remembers a `z.lazy` that failed.
  */
-export function comparableFields(model: z.ZodObject) {
+export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<string>) {
   const fields: ComparableFields = new Map()
 
   // Without the app's metadata, which can replace a type, or move it into a definition when it gives an ID.
   const options = { io: 'output', unrepresentable: 'any', metadata: z.registry<z.core.GlobalMeta>() } as const
 
   for (const [field, schema] of Object.entries(model.shape)) {
-    if (!isPlainName(field)) continue
+    if (!queryFields.has(field) || !isPlainName(field)) continue
 
     try {
       const types = new Set(jsonTypes(z.toJSONSchema(schema, options)))

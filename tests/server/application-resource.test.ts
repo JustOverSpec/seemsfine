@@ -214,3 +214,45 @@ test('IDs that cannot exist in the datastore are treated as missing', async () =
     }
   }
 })
+
+test.each([
+  { model: z.number().transform((value) => value * 2), sent: 2, stored: 4, patch: { quantity: 6 }, status: 422 },
+  { model: z.string().transform(Number), sent: '3', stored: 3, patch: { name: 'Updated' }, status: 200 },
+])(
+  'PATCH evaluates refinements against the stored limit of $stored',
+  async ({ model, sent, stored, patch, status }) => {
+    const app = new FineServer({ datastore: new SqliteDatastore(':memory:') })
+    const schema = Order.extend({
+      limit: model,
+      nested: z.object({ code: z.string().transform(Number) }).optional(),
+    }).refine(async (value) => value.quantity <= value.limit)
+
+    app.resource('orders', schema, { authorize: () => true })
+    await app.open()
+    const datastore = app.datastore
+
+    onTestFinished(async () => {
+      await app.close()
+      await datastore.close()
+    })
+    const nested = typeof sent === 'string' ? { code: '9' } : undefined
+    const created = await app.request('/orders', {
+      method: 'POST',
+      body: JSON.stringify({ ...order, limit: sent, nested }),
+    })
+    const { data } = JsonApiResponse.parse(await created.json())
+    const path = `/orders/${data.id}`
+    const updated = await app.request(path, { method: 'PATCH', body: JSON.stringify(patch) })
+
+    expect(updated.status).toBe(status)
+    const read = await app.request(path)
+
+    expect(await read.json()).toMatchObject({
+      data: {
+        quantity: 1,
+        limit: stored,
+        ...(nested ? { name: 'Updated', nested: { code: 9 } } : { name: order.name }),
+      },
+    })
+  },
+)

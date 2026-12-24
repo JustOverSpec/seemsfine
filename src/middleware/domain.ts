@@ -5,20 +5,18 @@ import { z } from 'zod'
 import { getConfig } from '#services'
 
 /** The lowercase hostname identifies the domain. Applications can add their own fields. */
-export type FineDomain = {
+export type Domain = {
   readonly hostname: string
   /** Multi resource routes require a stable tenant ID from the domain resolver. */
   readonly tenantId?: string
 }
 
 /** Find a domain by its lowercase hostname, or return undefined if it is unregistered. */
-export type FineDomainResolver<D extends FineDomain = FineDomain> = (
-  hostname: string,
-) => D | undefined | Promise<D | undefined>
+export type DomainResolver<D extends Domain = Domain> = (hostname: string) => D | undefined | Promise<D | undefined>
 
 /** Resolve a direct subdomain once for downstream handlers. Registration alone does not authorize the caller. */
-export function domain<D extends FineDomain>(
-  resolveDomain: FineDomainResolver<D>,
+export function domain<D extends Domain>(
+  resolveDomain: DomainResolver<D>,
 ): MiddlewareHandler<{ Variables: { domain: D | undefined } }> {
   return async (c, next) => {
     const url = URL.parse(c.req.url)

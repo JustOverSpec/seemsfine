@@ -4,7 +4,7 @@ import type { ZodError, ZodType } from 'zod'
 import { STATUS_CODES } from 'node:http'
 import { HTTPException } from 'hono/http-exception'
 
-import type { FineRequestVariables } from '#middleware'
+import type { RequestVariables } from '#middleware'
 import { BadRequestError, ConnectionError, FineError, InputValidationError } from '#errors'
 import { getConfig } from '#services'
 
@@ -27,7 +27,7 @@ export function serviceUnavailable(c: Context) {
 }
 
 /** Log the original exception and keep server diagnostics out of the response. */
-export function handleError<V extends FineRequestVariables>(error: Error, c: Context<{ Variables: V }>) {
+export function handleError<V extends RequestVariables>(error: Error, c: Context<{ Variables: V }>) {
   // Hono carries headers from a response created with this context into the replacement JSON.
   for (const name of bodyHeaders) c.header(name, undefined)
 
