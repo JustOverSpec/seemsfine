@@ -11,13 +11,15 @@ test('Solo accepts any host without looking up a domain', async () => {
 
   app.get('/', (c) => c.json({ domain: c.get('domain') }))
 
+  await app.open()
+
   for (const url of ['/', 'https://outside.example/', 'https://blue.seemsfine.localhost/']) {
     expect(await (await app.request(url)).json()).toEqual({})
   }
 })
 
 test('Multi resolves domains before dispatching requests', () => {
-  // The shared configuration is frozen at import time.
+  // The shared configuration is frozen on first access.
   const result = Bun.spawnSync([process.execPath, '--no-env-file', `${import.meta.dir}/fixtures/multi.ts`], {
     env: {
       FINE_SQLITE_PATH: ':memory:',

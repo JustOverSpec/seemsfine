@@ -19,6 +19,14 @@ export function handleNotFound(c: Context) {
   )
 }
 
+/** Respond even when the server has no logger or request context yet. */
+export function serviceUnavailable(c: Context) {
+  return c.json(
+    { errors: [{ status: 503, title: 'Service Unavailable', detail: 'The service is temporarily unavailable' }] },
+    503,
+  )
+}
+
 /** Log the original exception and keep server diagnostics out of the response. */
 export function handleError<V extends FineRequestVariables>(error: Error, c: Context<{ Variables: V }>) {
   // Hono carries headers from a response created with this context into the replacement JSON.
@@ -35,10 +43,7 @@ export function handleError<V extends FineRequestVariables>(error: Error, c: Con
     }
     logger.error(fields, 'Datastore connection failed')
 
-    return c.json(
-      { errors: [{ status: 503, title: 'Service Unavailable', detail: 'The service is temporarily unavailable' }] },
-      503,
-    )
+    return serviceUnavailable(c)
   }
 
   const declared = error instanceof FineError || error instanceof HTTPException ? error.status : 500

@@ -10,4 +10,6 @@ app.get('/orders/:id', (c) => {
   return c.json({ requestId, elapsedMs: elapsedMs() })
 })
 
+await app.open()
+
 export default app

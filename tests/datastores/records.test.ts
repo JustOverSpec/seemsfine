@@ -1,0 +1,325 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+
+import type { Datastore, DatastoreScope } from 'seemsfine/datastores'
+import { ConnectionError, InputValidationError } from 'seemsfine'
+import { config } from 'seemsfine/config'
+import { DatastoreRecord, openDatastore } from 'seemsfine/datastores'
+
+// An inherited environment variable overrides .env.test. Never run destructive fixtures on a real database.
+if (config.sqlitePath !== ':memory:') throw new Error('Record tests require FINE_SQLITE_PATH=:memory:')
+
+let store: Datastore
+
+beforeEach(async () => {
+  store = await openDatastore()
+})
+
+afterEach(() => store.close())
+
+test('record access requires an explicit Solo or tenant scope', () => {
+  expect(store.scope({ solo: true })).toBeDefined()
+  expect(store.scope({ tenantId: 'blue' })).toBeDefined()
+  expect(store).not.toHaveProperty('get')
+
+  for (const invalid of [
+    undefined,
+    null,
+    {},
+    { solo: false },
+    { tenantId: 'blue', solo: true },
+    { tenantId: 1 },
+    { tenantId: '' },
+    { tenantId: '  ' },
+    { tenantId: '\0' },
+    { tenantId: '\ud800' },
+  ]) {
+    expect(() => store.scope(invalid as DatastoreScope)).toThrow(TypeError)
+  }
+})
+
+test('a scope captures its tenant and isolates IDs by owner and collection', async () => {
+  const owner = { tenantId: 'blue' }
+  const blue = store.scope(owner)
+  const green = store.scope({ tenantId: 'green' })
+  const solo = store.scope({ solo: true })
+  const note = { id: 'same', tags: [null, 'abc'], data: { count: 0, active: true } }
+
+  owner.tenantId = 'green'
+  await blue.create('notes', note)
+  expect(await store.scope({ tenantId: 'blue' }).get('notes', 'same')).toEqual(note)
+  expect(await green.get('notes', 'same')).toBeNull()
+  expect(await solo.get('notes', 'same')).toBeNull()
+  expect(await blue.get('archive', 'same')).toBeNull()
+  await green.create('notes', { id: 'same', value: 1 })
+  await solo.create('notes', { id: 'same', value: 2 })
+  await blue.create('archive', { id: 'same', value: 3 })
+  await expect(blue.create('notes', note)).rejects.toMatchObject({
+    name: 'UniqueViolationError',
+    status: 409,
+    detail: 'id',
+  })
+  expect(await blue.get('notes', 'same')).toEqual(note)
+})
+
+test('detached operations retain the original scope even with a different receiver', async () => {
+  const { scope } = store
+  const blue = scope({ tenantId: 'blue' })
+  const green = scope({ tenantId: 'green' })
+  const { create, get } = blue
+  const note = { id: 'a' }
+
+  await create.call(green, 'notes', note)
+  expect(await get('notes', 'a')).toEqual(note)
+  expect(await green.get('notes', 'a')).toBeNull()
+})
+
+test('invalid, non-JSON or ownership-bearing records are refused before storage', async () => {
+  const notes = store.scope({ solo: true })
+  const cycle: Record<string, unknown> = {}
+
+  cycle.self = cycle
+
+  for (const invalid of [
+    { id: 'a', tenantId: 'blue' },
+    { id: 'a', value: undefined },
+    { id: 'a', value: NaN },
+    { id: 'a', value: new Date() },
+    { id: 'a', cycle },
+    {},
+    { id: '' },
+  ]) {
+    await expect(notes.create('notes', invalid as DatastoreRecord)).rejects.toBeInstanceOf(InputValidationError)
+  }
+
+  expect(await notes.get('notes', 'a')).toBeNull()
+})
+
+test('literal __proto__ fields are preserved and validated at every depth', async () => {
+  const notes = store.scope({ solo: true })
+  const record = { id: 'a', ['__proto__']: { nested: true }, tags: [{ ['__proto__']: 'value' }] }
+
+  expect(DatastoreRecord.parse(record)).toEqual(record)
+  await notes.create('notes', record)
+  expect(await notes.get('notes', 'a')).toEqual(record)
+
+  const invalidRecords: unknown[] = [
+    { id: 'b', ['__proto__']: NaN },
+    { id: 'b', tags: [{ ['__proto__']: undefined }] },
+  ]
+
+  for (const invalid of invalidRecords) {
+    expect(DatastoreRecord.safeParse(invalid).success).toBe(false)
+    await expect(notes.create('notes', invalid as DatastoreRecord)).rejects.toBeInstanceOf(InputValidationError)
+  }
+
+  expect(await notes.get('notes', 'b')).toBeNull()
+})
+
+test('replacement compares the complete expected record within the selected owner and collection', async () => {
+  const blue = store.scope({ tenantId: 'blue' })
+  const green = store.scope({ tenantId: 'green' })
+  const original = { id: 'a', data: { tags: ['one', null] } }
+  const next = { id: 'a', title: 'Revised' }
+
+  await blue.create('notes', original)
+  expect(await green.update('notes', next, original)).toBe(false)
+  expect(await blue.update('archive', next, original)).toBe(false)
+  expect(await blue.update('notes', next, { id: 'a' })).toBe(false)
+  expect(await blue.update('notes', next, original)).toBe(true)
+  expect(await blue.update('notes', original, original)).toBe(false)
+  await expect(blue.update('notes', { ...next, tenantId: 'green' }, next)).rejects.toBeInstanceOf(InputValidationError)
+  // @ts-expect-error Updates must supply the expected record even from JavaScript.
+  await expect(blue.update('notes', original)).rejects.toBeInstanceOf(InputValidationError)
+  expect(await blue.get('notes', 'a')).toEqual(next)
+})
+
+test('delete reports absence without touching a different tenant or collection', async () => {
+  const blue = store.scope({ tenantId: 'blue' })
+  const green = store.scope({ tenantId: 'green' })
+  const note = { id: 'a' }
+
+  await blue.create('notes', note)
+  await blue.create('archive', note)
+  expect(await green.delete('notes', 'a')).toBe(false)
+  expect(await blue.delete('notes', 'a')).toBe(true)
+  expect(await blue.delete('notes', 'a')).toBe(false)
+  expect(await blue.get('notes', 'a')).toBeNull()
+  expect(await blue.get('archive', 'a')).toEqual(note)
+})
+
+const page = { offset: 0, limit: 10 }
+
+test('pages count only this owner’s collection and keep insertion order across updates', async () => {
+  const blue = store.scope({ tenantId: 'blue' })
+  const green = store.scope({ tenantId: 'green' })
+  const first = { id: 'z' }
+  const second = { id: 'a' }
+  const updated = { id: 'z', done: true }
+
+  await blue.create('notes', first)
+  await blue.create('notes', second)
+  await blue.create('archive', first)
+  await green.create('notes', second)
+  await blue.update('notes', updated, first)
+  expect(await blue.list('notes', page)).toEqual({ records: [updated, second], total: 2 })
+  expect(await blue.list('notes', { offset: 1, limit: 1 })).toEqual({ records: [second], total: 2 })
+  expect(await blue.list('notes', { offset: 2, limit: 2 })).toEqual({ records: [], total: 2 })
+  expect(await green.list('notes', page)).toEqual({ records: [second], total: 1 })
+
+  for (const invalid of [
+    { offset: -1, limit: 1 },
+    { offset: 0.5, limit: 1 },
+    { offset: 0, limit: 0 },
+    { offset: 0, limit: -1 },
+  ]) {
+    await expect(blue.list('notes', invalid)).rejects.toBeInstanceOf(InputValidationError)
+  }
+})
+
+test('filters require every top-level value to match by JSON type and value', async () => {
+  const solo = store.scope({ solo: true })
+  const values = [5, '5', true, 1, false, 0, 'null', 'open', 'Open', 'a\0b', 1234567890123456800]
+  const records = values.map((code, index) => ({ id: String(index), code, active: true }))
+
+  for (const record of records) await solo.create('notes', record)
+
+  await solo.create('notes', { id: 'null', code: null, active: true })
+  await solo.create('notes', { id: 'inactive', code: 5, active: false })
+
+  for (const record of records) {
+    const filters = [
+      { field: 'code', value: record.code },
+      { field: 'active', value: true },
+    ]
+
+    expect(await solo.list('notes', { ...page, filters })).toEqual({ records: [record], total: 1 })
+  }
+})
+
+test('multi-field sort treats nulls as lowest and keeps insertion order for ties', async () => {
+  const solo = store.scope({ solo: true })
+  const records: DatastoreRecord[] = [
+    { id: 'z', active: true, title: '😀' },
+    { id: 'a', active: true, title: '😀' },
+    { id: 'b', active: false, title: 'A' },
+    { id: 'c', active: true, title: '\uffee' },
+    { id: 'd', active: null },
+    { id: 'e' },
+  ]
+  const sort = [
+    { field: 'active', descending: false },
+    { field: 'title', descending: true },
+  ]
+
+  for (const record of records) await solo.create('notes', record)
+
+  const result = await solo.list('notes', { ...page, sort })
+
+  expect(result.records.map(({ id }) => id)).toEqual(['d', 'e', 'b', 'z', 'a', 'c'])
+  expect(await solo.list('notes', { offset: 4, limit: 1, sort })).toEqual({
+    records: [{ id: 'a', active: true, title: '😀' }],
+    total: 6,
+  })
+})
+
+test('unique fields compare exact JSON within each collection and owner and exempt null or missing values', async () => {
+  const blue = store.scope({ tenantId: 'blue' })
+  const green = store.scope({ tenantId: 'green' })
+  const solo = store.scope({ solo: true })
+  const codes = [5, '5', 1, true, false, 0, 'Open', 'open', 'null', { value: 1 }, ['x'], 'a\0b']
+
+  await expect(store.enforceUnique('notes', ['code'])).resolves.toBeUndefined()
+
+  for (const [i, code] of codes.entries()) {
+    const record = { id: String(i), code }
+
+    await blue.create('notes', record)
+    await green.create('notes', record)
+    await solo.create('notes', record)
+    await blue.create('archive', record)
+    await expect(blue.create('notes', { id: 'other', code })).rejects.toMatchObject({
+      name: 'UniqueViolationError',
+      status: 409,
+      detail: 'code',
+    })
+  }
+
+  for (const id of ['one', 'two']) {
+    await blue.create('notes', { id })
+    await blue.create('notes', { id: `${id}-null`, code: null })
+  }
+})
+
+test('unique updates fail atomically, and deletion releases the value', async () => {
+  const blue = store.scope({ tenantId: 'blue' })
+  const original = { id: 'a', code: 'first' }
+  const next = { id: 'a', code: 'second' }
+
+  await store.enforceUnique('notes', ['code'])
+  await blue.create('notes', original)
+  await blue.create('notes', { id: 'b', code: 'second' })
+  await expect(blue.update('notes', next, original)).rejects.toMatchObject({
+    name: 'UniqueViolationError',
+    detail: 'code',
+  })
+  expect(await blue.get('notes', 'a')).toEqual(original)
+  await blue.delete('notes', 'b')
+  expect(await blue.update('notes', next, original)).toBe(true)
+})
+
+test('registration replaces the entire rule set or preserves it on conflict', async () => {
+  const notes = store.scope({ solo: true })
+
+  await store.enforceUnique('notes', ['code'])
+  await notes.create('notes', { id: 'a', code: 'one', title: 'same' })
+  await notes.create('notes', { id: 'b', code: 'two', title: 'same' })
+  await expect(store.enforceUnique('notes', ['other', 'title'])).rejects.toMatchObject({
+    name: 'UniqueViolationError',
+    detail: 'title',
+  })
+  await expect(notes.create('notes', { id: 'c', code: 'one' })).rejects.toMatchObject({ detail: 'code' })
+  await notes.create('notes', { id: 'd', other: 2 })
+  await notes.create('notes', { id: 'e', other: 2 })
+  await store.enforceUnique('notes', [])
+  await notes.create('notes', { id: 'c', code: 'one' })
+})
+
+test('a custom JSON encoding or inherited ID cannot change stored identity', async () => {
+  const notes = store.scope({ solo: true })
+  const disguised = Object.defineProperty({ id: 'a' }, 'toJSON', { value: () => ({ id: 'b', tenantId: 'green' }) })
+
+  let reads = 0
+  const changing = Object.defineProperty({}, 'id', { enumerable: true, get: () => (++reads === 1 ? 'a' : '') })
+
+  for (const record of [disguised, changing, Object.create({ id: 'a' })]) {
+    await expect(notes.create('notes', record)).rejects.toBeInstanceOf(InputValidationError)
+  }
+
+  expect(await notes.get('notes', 'a')).toBeNull()
+})
+
+test('closed connections reject scoped operations with ConnectionError', async () => {
+  const records = store.scope({ solo: true })
+
+  await store.close()
+  await expect(records.get('notes', 'a')).rejects.toBeInstanceOf(ConnectionError)
+  await expect(records.create('notes', { id: 'b' })).rejects.toBeInstanceOf(ConnectionError)
+  await expect(store.enforceUnique('notes', [])).rejects.toBeInstanceOf(ConnectionError)
+})
+
+test.each(["it's", "') OR 1=1 --", '%', '$', 'a.b', 'a[0]', 'a"."b', 'a\\b', '__proto__', 'constructor'])(
+  'field and collection names remain literal for %s',
+  async (field) => {
+    const solo = store.scope({ solo: true })
+    const record = { id: 'one', [field]: '%' }
+    const filters = [{ field, value: '%' }]
+
+    await store.enforceUnique(field, [field])
+    await solo.create(field, { id: 'decoy', a: { b: '%' } })
+    await solo.create(field, record)
+    expect(await solo.list(field, { ...page, filters })).toEqual({ records: [record], total: 1 })
+    await expect(solo.create(field, { id: 'two', [field]: '%' })).rejects.toMatchObject({ detail: field })
+    await store.enforceUnique(field, [])
+    await solo.create(field, { id: 'two', [field]: '%' })
+  },
+)

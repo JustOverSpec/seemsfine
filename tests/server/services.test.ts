@@ -6,7 +6,12 @@ import { join } from 'node:path'
 /** Start a fresh application so each setting takes effect before the logger is created. */
 function runLogger(script: string, env: Record<string, string> = {}) {
   const result = Bun.spawnSync(
-    [process.execPath, '--no-env-file', '-e', `import { logger } from 'seemsfine'; ${script}`],
+    [
+      process.execPath,
+      '--no-env-file',
+      '-e',
+      `import { getLogger } from 'seemsfine'; const logger = await getLogger(); ${script}`,
+    ],
     {
       env: { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
     },
@@ -134,15 +139,48 @@ test.each([
       symlinkSync(join(root, 'node_modules', name), join(cwd, 'node_modules', name), 'dir')
     }
 
-    const result = Bun.spawnSync([process.execPath, '--no-install', '--no-env-file', '-e', "import 'seemsfine'"], {
+    const script = `
+      import assert from 'node:assert/strict'
+      import { ConfigurationError, FineServer, getLogger } from 'seemsfine'
+      await assert.rejects(new FineServer().open(), ConfigurationError)
+      const opening = new FineServer({ resolveDomain: () => undefined }).open()
+      const failed = await Promise.allSettled([opening, getLogger()])
+      const [first, second] = failed
+      assert.equal(first.status, 'rejected')
+      assert.equal(second.status, 'rejected')
+      assert.equal(first.reason, second.reason)
+      assert.ok(first.reason.message.includes('bun add ' + process.argv[1]))
+      await assert.rejects(getLogger(), (error) => error !== first.reason && error.message === first.reason.message)
+    `
+    const result = Bun.spawnSync([process.execPath, '--no-install', '--no-env-file', '-e', script, dependency], {
       cwd,
-      env: { FINE_SERVER_LOG_LIBRARY: library, FINE_SERVER_LOG_FORMAT: format },
+      env: {
+        FINE_DEPLOYMENT_MODE: 'MULTI',
+        FINE_SERVER_LOG_LIBRARY: library,
+        FINE_SERVER_LOG_FORMAT: format,
+        FINE_SQLITE_PATH: cwd,
+      },
     })
 
-    expect(result.exitCode).not.toBe(0)
-    expect(result.stderr.toString()).toContain(`bun add ${dependency}`)
+    expect(result.exitCode, result.stderr.toString()).toBe(0)
     expect(result.stdout.toString()).toBe('')
+    expect(result.stderr.toString()).toBe('')
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }
+})
+
+test('standalone callers share one logger without opening a datastore', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { getLogger } from 'seemsfine'
+    const [first, second] = await Promise.all([getLogger(), getLogger()])
+    assert.equal(first, second)
+    assert.equal(first, await getLogger())
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SQLITE_PATH: import.meta.dir },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
 })

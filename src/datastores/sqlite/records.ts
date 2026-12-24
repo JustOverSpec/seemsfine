@@ -1,0 +1,255 @@
+import type { Database } from 'bun:sqlite'
+import { SQLiteError } from 'bun:sqlite'
+
+import type { DatastoreScope, ScopedRecords } from '../contract.ts'
+import { InputValidationError, QueryError, UniqueViolationError } from '../../server/errors/errors.ts'
+import { DatastoreRecord, ListPage } from '../contract.ts'
+
+/** Reject identifiers that cannot be round-tripped through SQLite text bindings. */
+function identifier(value: string) {
+  if (typeof value !== 'string' || !value.trim() || value.includes('\0') || !value.isWellFormed()) {
+    throw new TypeError('Expected a nonblank, well-formed identifier without NUL')
+  }
+
+  return value
+}
+
+/** Only an explicit Solo scope may use the empty owner key. */
+function ownerKey(scope: DatastoreScope) {
+  if (scope && typeof scope === 'object' && !Array.isArray(scope) && Reflect.ownKeys(scope).length === 1) {
+    if (Object.hasOwn(scope, 'solo') && scope.solo === true) return ''
+    if (Object.hasOwn(scope, 'tenantId')) return identifier(scope.tenantId ?? '')
+  }
+
+  throw new TypeError('Expected an explicit Solo or tenant scope')
+}
+
+/** A quoted path treats dots, brackets and quotes as part of one literal top-level field. */
+function fieldPath(field: string) {
+  return `$.${JSON.stringify(field)}`
+}
+
+type StoredRow = { document: string }
+
+/** Validate before writing and verify that serialization preserves record identity. */
+function serialize(db: Database, record: DatastoreRecord) {
+  let id: string
+  let document: string
+
+  try {
+    id = DatastoreRecord.parse(record).id
+    document = JSON.stringify(record)
+
+    // A getter or toJSON can change the payload after validation. Never bind an ID from a later read.
+    const stored = JSON.parse(document)
+
+    if (stored.id !== id || Object.hasOwn(stored, 'tenantId')) throw new TypeError('Inconsistent record identity')
+  } catch (cause) {
+    const error = new InputValidationError(422, 'invalid datastore record')
+
+    error.cause = cause
+
+    throw error
+  }
+
+  if (!query(() => db.query('SELECT 1 WHERE json_valid(?)').get(document))) {
+    throw new InputValidationError(422, 'record is nested too deeply')
+  }
+
+  return { id, document }
+}
+
+/** Create the records table only on first use so opening a connection requires no write lock. */
+export function prepareRecords(db: Database) {
+  query(() =>
+    db.run(`CREATE TABLE IF NOT EXISTS fine_records (
+      collection TEXT NOT NULL,
+      owner TEXT NOT NULL,
+      id TEXT NOT NULL,
+      document TEXT NOT NULL,
+      PRIMARY KEY (collection, owner, id)
+    ) STRICT`),
+  )
+}
+
+// Hex preserves case in SQLite's case-insensitive index names and keeps arbitrary names out of SQL.
+const uniquePrefix = 'fine_unique_'
+
+/** Encode each name separately so a prefix selects the indexes for exactly one collection. */
+function encodeName(name: string) {
+  return Buffer.from(JSON.stringify(name)).toString('hex')
+}
+
+/** Index definitions cannot bind parameters. Quote each literal, including the JSON field path. */
+function sqlText(text: string) {
+  return `'${text.replaceAll("'", "''")}'`
+}
+
+/** Translate conflicts on the primary key or a named expression index into the public field name. */
+function query<T>(operation: () => T): T {
+  try {
+    return operation()
+  } catch (error) {
+    if (error instanceof SQLiteError) {
+      if (error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY')
+        throw new UniqueViolationError(409, 'uniqueness violation', 'id')
+
+      const match = error.message.match(/index 'fine_unique_[0-9a-f]+_([0-9a-f]+)'$/)
+
+      if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' && match?.[1]) {
+        const field = JSON.parse(Buffer.from(match[1], 'hex').toString())
+
+        throw new UniqueViolationError(409, 'uniqueness violation', field)
+      }
+
+      const failure = new QueryError()
+
+      failure.cause = error
+
+      throw failure
+    }
+
+    throw error
+  }
+}
+
+/** An expression index stores the JSON representation, so numbers, booleans and strings remain distinct. */
+export function enforceUnique(db: Database, collection: string, fields: readonly string[]) {
+  const prefix = `${uniquePrefix}${encodeName(identifier(collection))}_`
+
+  if (!Array.isArray(fields) || fields.some((field) => typeof field !== 'string')) {
+    throw new TypeError('Expected an array of field names')
+  }
+
+  const wanted = new Map(fields.map((field) => [prefix + encodeName(field), field]))
+
+  /** Read only indexes owned by this collection. Recheck under the write lock after a change. */
+  function currentIndexes() {
+    const indexes = query(() =>
+      db
+        .query<{ name: string }, [string]>(
+          "SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'fine_records' AND instr(name, ?) = 1",
+        )
+        .all(prefix),
+    )
+
+    return new Set(indexes.map(({ name }) => name))
+  }
+
+  const current = currentIndexes()
+
+  if (current.size === wanted.size && current.isSubsetOf(wanted)) return
+
+  query(() =>
+    db
+      .transaction(() => {
+        const existing = currentIndexes()
+
+        for (const index of existing.difference(wanted)) {
+          db.run(`DROP INDEX "${index.replaceAll('"', '""')}"`)
+        }
+
+        for (const [index, field] of wanted) {
+          if (existing.has(index)) continue
+          db.run(`CREATE UNIQUE INDEX ${index} ON fine_records (
+            owner, NULLIF(document -> ${sqlText(fieldPath(field))}, 'null')
+          ) WHERE collection = ${sqlText(collection)}`)
+        }
+      })
+      .immediate(),
+  )
+}
+
+/** All record queries bind the captured owner independently of the application's JSON. */
+export class SqliteScopedRecords implements ScopedRecords {
+  readonly #owner: string
+  readonly #connection: () => Database
+
+  /** Capture the scope once. Bound methods cannot be redirected to a different owner by their caller. */
+  constructor(connection: () => Database, scope: DatastoreScope) {
+    this.#owner = ownerKey(scope)
+    this.#connection = connection
+  }
+
+  /** Insert without replacing an existing record. */
+  readonly create: ScopedRecords['create'] = async (collection, record) => {
+    const db = this.#connection()
+    const { id, document } = serialize(db, record)
+
+    query(() =>
+      db
+        .query('INSERT INTO fine_records (collection, owner, id, document) VALUES (?, ?, ?, ?)')
+        .run(identifier(collection), this.#owner, id, document),
+    )
+  }
+
+  /** Treat records outside the scope as missing. */
+  readonly get: ScopedRecords['get'] = async (collection, id) => {
+    const db = this.#connection()
+    const row = query(() =>
+      db
+        .query<StoredRow, string[]>('SELECT document FROM fine_records WHERE collection = ? AND owner = ? AND id = ?')
+        .get(identifier(collection), this.#owner, identifier(id)),
+    )
+
+    return row ? JSON.parse(row.document) : null
+  }
+
+  /** Read the page and total in one transaction, keeping rowid as the final tie-breaker. */
+  readonly list: ScopedRecords['list'] = async (collection, page) => {
+    const db = this.#connection()
+    const parsed = ListPage.safeParse(page)
+
+    if (!parsed.success) throw new InputValidationError(422, 'invalid list page')
+
+    const { offset, limit, filters = [], sort = [] } = parsed.data
+
+    // Compare JSON text so true, 1 and "1" remain distinct.
+    const matching = `FROM fine_records WHERE collection = ? AND owner = ?${' AND document -> ? = ?'.repeat(filters.length)}`
+    const values = [
+      identifier(collection),
+      this.#owner,
+      ...filters.flatMap(({ field, value }) => [fieldPath(field), JSON.stringify(value)]),
+    ]
+
+    const order = sort.map(({ descending }) => `json_extract(document, ?) ${descending ? 'DESC' : 'ASC'}, `).join('')
+    const paths = sort.map(({ field }) => fieldPath(field))
+
+    return query(() =>
+      db.transaction(() => {
+        const rows = db
+          .query<StoredRow, (string | number)[]>(`SELECT document ${matching} ORDER BY ${order}rowid LIMIT ? OFFSET ?`)
+          .all(...values, ...paths, limit, offset)
+        const count = db.query<{ total: number }, string[]>(`SELECT count(*) AS total ${matching}`).get(...values)
+
+        return { records: rows.map((row) => JSON.parse(row.document)), total: count?.total ?? 0 }
+      })(),
+    )
+  }
+
+  /** Compare and replace in one statement so a stale writer cannot overwrite a newer document. */
+  readonly update: ScopedRecords['update'] = async (collection, next, expected) => {
+    const db = this.#connection()
+    const { id, document } = serialize(db, next)
+    const result = query(() =>
+      db
+        .query(`UPDATE fine_records SET document = ?
+            WHERE collection = ? AND owner = ? AND id = ? AND document = ?`)
+        .run(document, identifier(collection), this.#owner, id, serialize(db, expected).document),
+    )
+
+    return result.changes > 0
+  }
+
+  /** Remove a record only from this scope. */
+  readonly delete: ScopedRecords['delete'] = async (collection, id) => {
+    const db = this.#connection()
+    const result = query(() =>
+      db
+        .query('DELETE FROM fine_records WHERE collection = ? AND owner = ? AND id = ?')
+        .run(identifier(collection), this.#owner, identifier(id)),
+    )
+
+    return result.changes > 0
+  }
+}

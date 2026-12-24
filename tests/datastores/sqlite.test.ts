@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { ConnectionError } from 'seemsfine'
-import { createSqliteDatastore } from 'seemsfine/datastores'
+import { ConnectionError, InputValidationError } from 'seemsfine'
+import { createSqliteDatastore, SqliteDatastore } from 'seemsfine/datastores'
 
 test('an in-memory connection responds to a ping and closes repeatedly', async () => {
   const store = createSqliteDatastore(':memory:')
@@ -120,11 +120,128 @@ test('openDatastore uses the configured path', async () => {
       process.execPath,
       '--no-env-file',
       '-e',
-      "import { openDatastore } from 'seemsfine/datastores'; await openDatastore().close()",
+      "import { openDatastore } from 'seemsfine/datastores'; const store = await openDatastore(); await store.close()",
     ],
     { env: { FINE_SQLITE_PATH: file.path } },
   )
 
   expect(result.exitCode, result.stderr.toString()).toBe(0)
   expect(await Bun.file(file.path).exists()).toBe(true)
+})
+
+test('record operations retain SQL failure details as a query error cause', async () => {
+  using file = databaseFile()
+  using db = new Database(file.path)
+
+  db.run('CREATE TABLE fine_records (unrelated TEXT)')
+  const store = createSqliteDatastore(file.path)
+
+  try {
+    const records = store.scope({ solo: true })
+
+    await expect(records.get('notes', 'a')).rejects.toMatchObject({ name: 'QueryError', cause: expect.any(Error) })
+  } finally {
+    await store.close()
+  }
+})
+
+test('connections share atomic uniqueness and conditional updates across reopen', async () => {
+  using file = databaseFile()
+  const first = createSqliteDatastore(file.path)
+  const second = createSqliteDatastore(file.path)
+  const owner = { tenantId: 'blue' }
+  const original = { id: 'a', code: 42 }
+  const next = { id: 'a', code: 43 }
+
+  try {
+    const left = first.scope(owner)
+    const right = second.scope(owner)
+
+    await first.enforceUnique('notes', ['code'])
+    await left.create('notes', original)
+    await expect(right.create('notes', { id: 'b', code: 42 })).rejects.toMatchObject({ detail: 'code' })
+    const read = await right.get('notes', 'a')
+
+    if (!read) throw new Error('Missing record on second connection')
+
+    expect(await left.update('notes', next, original)).toBe(true)
+    expect(await right.update('notes', { id: 'a', code: 44 }, read)).toBe(false)
+  } finally {
+    await first.close()
+    await second.close()
+  }
+
+  const reopened = createSqliteDatastore(file.path)
+
+  try {
+    const records = reopened.scope(owner)
+
+    expect(await records.get('notes', 'a')).toEqual(next)
+    await expect(records.create('notes', { id: 'b', code: 43 })).rejects.toMatchObject({ detail: 'code' })
+
+    using writer = new Database(file.path)
+
+    writer.run('BEGIN IMMEDIATE')
+    await reopened.enforceUnique('notes', ['code'])
+    writer.run('ROLLBACK')
+  } finally {
+    await reopened.close()
+  }
+})
+
+test('openDatastore rejects rather than throwing synchronously on connection failure', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { ConnectionError } from 'seemsfine'
+    import { openDatastore } from 'seemsfine/datastores'
+    const opening = openDatastore()
+    await assert.rejects(opening, ConnectionError)
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SQLITE_PATH: import.meta.dir },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+})
+
+test('the synchronous compatibility factory and constructor expose the same SQLite backend', async () => {
+  const fromFactory = createSqliteDatastore(':memory:')
+  const fromConstructor = new SqliteDatastore(':memory:')
+
+  try {
+    expect(fromFactory).toBeInstanceOf(SqliteDatastore)
+    await fromConstructor.ping()
+  } finally {
+    await fromConstructor.close()
+    await fromFactory.close()
+  }
+})
+
+test('binding a scope does not create tables before the first record operation', async () => {
+  using file = databaseFile()
+  const store = new SqliteDatastore(file.path)
+
+  try {
+    const notes = store.scope({ solo: true })
+    using observer = new Database(file.path)
+
+    expect(observer.query("SELECT name FROM sqlite_schema WHERE type = 'table'").all()).toEqual([])
+    expect(await notes.get('notes', 'a')).toBeNull()
+  } finally {
+    await store.close()
+  }
+})
+
+test('SQLite refuses records that exceed its JSON nesting limit', async () => {
+  const store = new SqliteDatastore(':memory:')
+
+  try {
+    const notes = store.scope({ solo: true })
+    const nested = JSON.parse('['.repeat(1500) + ']'.repeat(1500))
+
+    await expect(notes.create('notes', { id: 'a', nested })).rejects.toBeInstanceOf(InputValidationError)
+    expect(await notes.get('notes', 'a')).toBeNull()
+  } finally {
+    await store.close()
+  }
 })

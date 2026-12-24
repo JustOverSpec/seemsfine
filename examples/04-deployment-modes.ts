@@ -12,4 +12,6 @@ const app = new FineServer({ resolveDomain: (hostname) => domains.get(hostname) 
 
 app.get('/', (c) => c.text(`Hello ${c.get('domain')?.name ?? 'Solo'}!`))
 
+await app.open()
+
 export default app

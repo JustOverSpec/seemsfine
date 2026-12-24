@@ -4,8 +4,9 @@ import { dirname } from 'node:path'
 
 import { config } from 'seemsfine/config'
 
-import type { DatastoreBackend } from '../backend.ts'
+import type { Datastore } from '../contract.ts'
 import { ConnectionError } from '../../server/errors/errors.ts'
+import { enforceUnique, prepareRecords, SqliteScopedRecords } from './records.ts'
 
 /** Retain the underlying failure for server diagnostics. */
 function connectionError(cause: unknown) {
@@ -21,43 +22,87 @@ function connectionError(cause: unknown) {
  * Lock waits can block the event loop for up to five seconds per statement. A live database
  * may have uncheckpointed changes in its -wal file, so copying the main file alone is unsafe.
  */
-export function createSqliteDatastore(path = config.sqlitePath): DatastoreBackend {
-  let db: Database
+export class SqliteDatastore implements Datastore {
+  readonly #db: Database
+  #closed = false
+  #recordsReady = false
 
-  try {
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
-    db = new Database(path, { create: true, strict: true })
-  } catch (cause) {
-    throw connectionError(cause)
-  }
-
-  try {
-    db.run('PRAGMA busy_timeout = 5000')
+  /** Open a connection and verify the file before exposing it to callers. */
+  constructor(path = config.sqlitePath) {
+    let db: Database
 
     try {
-      db.run('PRAGMA journal_mode = WAL')
-    } catch {
-      // A writer can prevent the mode change. Check that the file is readable in its current mode below.
+      if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+      db = new Database(path, { create: true, strict: true })
+    } catch (cause) {
+      throw connectionError(cause)
     }
-    db.query('PRAGMA schema_version').get()
-  } catch (cause) {
-    db.close()
-    throw connectionError(cause)
-  }
 
-  return {
-    /** Check that SQLite can still execute a statement. */
-    async ping() {
+    try {
+      db.run('PRAGMA busy_timeout = 5000')
+
       try {
-        db.query('SELECT 1').get()
-      } catch (cause) {
-        throw connectionError(cause)
+        db.run('PRAGMA journal_mode = WAL')
+      } catch {
+        // A writer can prevent the mode change. Check that the file is readable in its current mode below.
       }
-    },
-
-    /** Release the SQLite connection. */
-    async close() {
+      db.query('PRAGMA schema_version').get()
+    } catch (cause) {
       db.close()
-    },
+      throw connectionError(cause)
+    }
+
+    this.#db = db
   }
+
+  /** Existing scopes must also stop working after the connection closes. */
+  #connection() {
+    if (this.#closed) throw new ConnectionError()
+
+    return this.#db
+  }
+
+  /** Prepare the records table once, on the first operation that requires it. */
+  #recordConnection() {
+    const db = this.#connection()
+
+    if (!this.#recordsReady) {
+      prepareRecords(db)
+      this.#recordsReady = true
+    }
+
+    return db
+  }
+
+  /** Bind an immutable owner key without doing I/O. */
+  readonly scope: Datastore['scope'] = (owner) => {
+    this.#connection()
+
+    return new SqliteScopedRecords(() => this.#recordConnection(), owner)
+  }
+
+  /** Install persistent per-owner constraints on the shared collection. */
+  readonly enforceUnique: Datastore['enforceUnique'] = async (collection, fields) => {
+    enforceUnique(this.#recordConnection(), collection, fields)
+  }
+
+  /** Check that SQLite can still execute a statement. */
+  readonly ping = async () => {
+    try {
+      this.#db.query('SELECT 1').get()
+    } catch (cause) {
+      throw connectionError(cause)
+    }
+  }
+
+  /** Release the SQLite connection. */
+  readonly close = async () => {
+    this.#db.close()
+    this.#closed = true
+  }
+}
+
+/** Open a SQLite connection synchronously for callers that choose a path directly. */
+export function createSqliteDatastore(path = config.sqlitePath): SqliteDatastore {
+  return new SqliteDatastore(path)
 }

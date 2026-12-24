@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 
 import { ConfigurationError, ConnectionError, FineServer } from 'seemsfine'
 
-assert.throws(() => new FineServer(), { name: ConfigurationError.name, message: /resolveDomain/ })
+await assert.rejects(new FineServer().open(), { name: ConfigurationError.name, message: /resolveDomain/ })
 
 const blue = { hostname: 'blue.test.example', plan: 'basic' }
 const green = { hostname: 'green.test.example', plan: 'premium' }
@@ -39,6 +39,8 @@ const restricted = new FineServer({ resolveDomain: () => undefined })
 
 restricted.get('/', (c) => c.text('restricted'))
 app.route('/restricted', restricted)
+
+await Promise.all([app.open(), restricted.open()])
 
 const response = await app.request('https://BLUE.test.example:3000/record/?domain=green.test.example', {
   headers: { 'X-Forwarded-Host': green.hostname },
@@ -103,6 +105,8 @@ outer.use(async (c, next) => {
 inner.get('/', (c) => c.text(c.var.domain?.region ?? 'missing'))
 outer.route('/inner', inner)
 
+await Promise.all([outer.open(), inner.open()])
+
 const nested = await outer.request('https://blue.test.example/inner')
 
 assert.equal(await nested.text(), 'west')
@@ -120,6 +124,8 @@ for (const [error, status] of [
       throw error
     },
   })
+
+  await failing.open()
   const result = await failing.request('https://blue.test.example/', { headers: { 'X-Request-Id': 'lookup' } })
 
   assert.equal(result.status, status)

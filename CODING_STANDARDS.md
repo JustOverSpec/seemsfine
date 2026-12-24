@@ -20,7 +20,7 @@ Keep server code in `src/server/` and configuration in `src/server/config/`. Exp
 
 ## Configuration
 
-At startup, validate the environment with `parseConfig(process.env)` and freeze the shared `config`. Import `config` from `seemsfine/config` where a setting is used. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
+Import `config` from `seemsfine/config` where a setting is used. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `parseConfig(process.env)`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
 
 ## TypeScript
 

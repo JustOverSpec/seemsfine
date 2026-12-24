@@ -11,4 +11,6 @@ app.post('/users', async (c) => {
   return c.json(input)
 })
 
+await app.open()
+
 export default app

@@ -72,9 +72,12 @@ test.each([
   'FINE_SERVER_LOG_FORMAT',
   'FINE_SERVER_LOG_LEVEL',
 ])('invalid %s prevents application startup', (key) => {
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', "import 'seemsfine'"], {
-    env: { FINE_SERVER_SILENT_STARTUP: 'false', [key]: 'invalid' },
-  })
+  const result = Bun.spawnSync(
+    [process.execPath, '--no-env-file', '-e', "import { FineServer } from 'seemsfine'; await new FineServer().open()"],
+    {
+      env: { FINE_SERVER_SILENT_STARTUP: 'false', [key]: 'invalid' },
+    },
+  )
 
   expect(result.exitCode).not.toBe(0)
   expect(result.stderr.toString()).toContain(`Invalid configuration: ${key}`)
@@ -87,6 +90,8 @@ test('the shared config reports validated settings once across both exports, eve
     "import { config } from 'seemsfine/config'",
     "import { config as serverConfig } from 'seemsfine'",
     'if (config !== serverConfig) throw new Error("Expected one shared config")',
+    'void config.serverListenPort',
+    'void serverConfig.deploymentMode',
   ].join('\n')
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
     env: {
@@ -108,7 +113,8 @@ test('the shared config reports validated settings once across both exports, eve
 })
 
 test('startup is silent by default and parsing an explicit environment never prints a report', () => {
-  const script = "import { parseConfig } from 'seemsfine/config'; parseConfig({ FINE_SERVER_SILENT_STARTUP: 'false' })"
+  const script =
+    "import { config, parseConfig } from 'seemsfine/config'; parseConfig({ FINE_SERVER_SILENT_STARTUP: 'false' }); void config.serverListenPort"
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], { env: {} })
 
   expect(result.exitCode).toBe(0)
@@ -117,9 +123,12 @@ test('startup is silent by default and parsing an explicit environment never pri
 })
 
 test('the startup report wraps long IPv6 addresses within 80 columns', () => {
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', "import 'seemsfine/config'"], {
-    env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SERVER_LISTEN_IP: '2001:0db8:1234:5678:90ab:cdef:1234:5678' },
-  })
+  const result = Bun.spawnSync(
+    [process.execPath, '--no-env-file', '-e', "import { config } from 'seemsfine/config'; void config.serverListenIp"],
+    {
+      env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SERVER_LISTEN_IP: '2001:0db8:1234:5678:90ab:cdef:1234:5678' },
+    },
+  )
   const table = result.stderr.toString()
 
   expect(result.exitCode).toBe(0)
@@ -143,4 +152,52 @@ test('SQLite uses the local runtime directory unless a path is supplied', () => 
   expect(parseConfig({}).sqlitePath).toBe('.runtime/seemsfine.sqlite')
   expect(parseConfig({ FINE_SQLITE_PATH: '   ' }).sqlitePath).toBe('.runtime/seemsfine.sqlite')
   expect(parseConfig({ FINE_SQLITE_PATH: ' :memory: ' }).sqlitePath).toBe(':memory:')
+})
+
+test('imports and key enumeration leave the environment untouched until a setting is read', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { config, FineServer, parseConfig } from 'seemsfine'
+    import 'seemsfine/config'
+    import 'seemsfine/datastores'
+    import 'seemsfine/middleware'
+    import 'seemsfine/models'
+    const app = new FineServer()
+    app.get('/', c => c.text('not ready'))
+    assert.equal((await app.request('/')).status, 503)
+    assert.ok(Object.isFrozen(config))
+    assert.deepEqual(Object.keys(config), Object.keys(parseConfig({})))
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_DEPLOYMENT_MODE: 'invalid', FINE_SQLITE_PATH: import.meta.dir, FINE_SERVER_SILENT_STARTUP: 'false' },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  expect(result.stderr.toString()).toBe('')
+  expect(result.stdout.toString()).toBe('')
+})
+
+test('the first read validates all settings, retries after failure and freezes one successful snapshot', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { config, ConfigurationError, FineServer } from 'seemsfine'
+    import { config as direct } from 'seemsfine/config'
+    assert.throws(() => direct.serverListenIp, ConfigurationError)
+    const app = new FineServer()
+    await assert.rejects(app.open(), ConfigurationError)
+    process.env.FINE_SERVER_LISTEN_PORT = '4100'
+    assert.equal(config.serverListenIp, '0.0.0.0')
+    process.env.FINE_SERVER_LISTEN_PORT = '4200'
+    assert.equal(direct.serverListenPort, 4100)
+    await app.open()
+    assert.equal(app.config, config)
+    assert.equal(app.port, 4100)
+    await app.close()
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SERVER_LISTEN_PORT: 'invalid', FINE_SERVER_SILENT_STARTUP: 'false', FINE_SQLITE_PATH: ':memory:' },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  expect(result.stderr.toString().match(/Environment Variable\s+Value\s+Source/g)).toHaveLength(1)
 })

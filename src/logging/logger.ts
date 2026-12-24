@@ -2,8 +2,6 @@ import { config } from 'seemsfine/config'
 
 import type { LoggerBackend } from './backend.ts'
 
-const instanceId = crypto.randomUUID()
-
 // Check only the peer itself so errors inside installed packages still reach the caller unchanged.
 function requirePeer(name: string) {
   try {
@@ -19,14 +17,16 @@ function requirePeer(name: string) {
 
 /** Create the configured application logger with this process's instance ID. */
 export async function createLogger(): Promise<LoggerBackend> {
+  const instanceId = crypto.randomUUID()
+
   switch (config.serverLogLibrary) {
     case 'pino': {
       requirePeer('pino')
       if (config.serverLogFormat === 'pretty') requirePeer('pino-pretty')
 
-      const { PinoLogger } = await import('./loggers/pino.ts')
+      const { createPinoLogger } = await import('./loggers/pino.ts')
 
-      return new PinoLogger(instanceId)
+      return createPinoLogger(instanceId)
     }
     case 'logtape': {
       requirePeer('@logtape/logtape')

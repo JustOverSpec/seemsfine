@@ -9,4 +9,6 @@ app.get('/db', async (c) => {
   return c.json({ database: 'connected' })
 })
 
+await app.open()
+
 export default app

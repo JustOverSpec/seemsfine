@@ -49,20 +49,45 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
   return Object.fromEntries(entries) as FineConfig
 }
 
-export const config = Object.freeze(parseConfig(process.env))
+/** Validate every setting together and print the optional report only after validation succeeds. */
+function loadConfig(): FineConfig {
+  const settings = Object.freeze(parseConfig(process.env))
 
-if (!config.serverSilentStartup) {
-  const rows = Object.entries(variables).map(([variable, { name }]) => {
-    if (variable.length > variableWidth) {
-      throw new ConfigurationError(500, `Configuration variable name exceeds ${variableWidth} characters: ${variable}`)
-    }
+  if (!settings.serverSilentStartup) {
+    const rows = Object.entries(variables).map(([variable, { name }]) => {
+      if (variable.length > variableWidth) {
+        throw new ConfigurationError(
+          500,
+          `Configuration variable name exceeds ${variableWidth} characters: ${variable}`,
+        )
+      }
 
-    const source = process.env[variable]?.trim() ? 'environ' : 'default'
+      const source = process.env[variable]?.trim() ? 'environ' : 'default'
 
-    return formatRow(variable, String(config[name]), source)
-  })
+      return formatRow(variable, String(settings[name]), source)
+    })
 
-  const table = [formatRow('Environment Variable', 'Value', 'Source'), ...rows]
+    const table = [formatRow('Environment Variable', 'Value', 'Source'), ...rows]
 
-  writeSync(process.stderr.fd, `${table.join('\n')}\n`)
+    writeSync(process.stderr.fd, `${table.join('\n')}\n`)
+  }
+
+  return settings
 }
+
+let snapshot: FineConfig | undefined
+const shared = {} as FineConfig
+
+for (const { name } of Object.values(variables)) {
+  Object.defineProperty(shared, name, {
+    enumerable: true,
+    /** Resolve settings only when a caller first reads a value. */
+    get() {
+      snapshot ??= loadConfig()
+
+      return snapshot[name]
+    },
+  })
+}
+
+export const config = Object.freeze(shared)

@@ -1,16 +1,20 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 
-import { ConnectionError, FineServer } from 'seemsfine'
+import { ConnectionError, FineServer, getLogger } from 'seemsfine'
+import * as datastores from 'seemsfine/datastores'
 import { createSqliteDatastore } from 'seemsfine/datastores'
 
 test('each server owns an independent connection and can close it repeatedly', async () => {
   const first = new FineServer()
   const second = new FineServer()
 
+  await Promise.all([first.open(), second.open()])
+  const original = first.datastore
+
   await first.datastore.ping()
   await first.close()
   await first.close()
-  await expect(first.datastore.ping()).rejects.toBeInstanceOf(ConnectionError)
+  await expect(original.ping()).rejects.toBeInstanceOf(ConnectionError)
   await second.datastore.ping()
   await second.close()
 })
@@ -19,8 +23,11 @@ test('the server closes its fallback connection when JavaScript supplies null', 
   // @ts-expect-error JavaScript callers can pass null despite the optional TypeScript property.
   const app = new FineServer({ datastore: null })
 
+  await app.open()
+  const original = app.datastore
+
   await app.close()
-  await expect(app.datastore.ping()).rejects.toBeInstanceOf(ConnectionError)
+  await expect(original.ping()).rejects.toBeInstanceOf(ConnectionError)
 })
 
 test('a supplied datastore remains open for its owner', async () => {
@@ -29,9 +36,13 @@ test('a supplied datastore remains open for its owner', async () => {
   try {
     const app = new FineServer({ datastore })
 
+    await app.open()
     expect(app.datastore).toBe(datastore)
     await app.close()
     await datastore.ping()
+    await app.open()
+    expect(app.datastore).toBe(datastore)
+    await app.close()
   } finally {
     await datastore.close()
   }
@@ -44,18 +55,20 @@ test.each(['SOLO', 'MULTI'])('%s opens the configured path only when needed', (m
     import { createSqliteDatastore } from 'seemsfine/datastores'
     const resolveDomain = hostname => ({ hostname })
     if (process.env.FINE_DEPLOYMENT_MODE === 'MULTI') {
-      assert.throws(() => new FineServer(), ConfigurationError)
+      await assert.rejects(new FineServer().open(), ConfigurationError)
     }
-    assert.throws(() => new FineServer({ resolveDomain }), ConnectionError)
+    await assert.rejects(new FineServer({ resolveDomain }).open(), ConnectionError)
     const datastore = createSqliteDatastore(':memory:')
     const app = new FineServer({ datastore, resolveDomain })
     app.get('/', async c => {
       await app.datastore.ping()
       return c.text(c.var.domain?.hostname ?? 'solo')
     })
+    await app.open()
     const response = await app.request('http://blue.seemsfine.localhost/')
     console.log(await response.text())
     await app.close()
+    await datastore.ping()
     await datastore.close()
   `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
@@ -76,5 +89,176 @@ test('the connectivity example checks SQLite through an application route', asyn
     expect(await response.json()).toEqual({ database: 'connected' })
   } finally {
     await app.close()
+  }
+})
+
+test('routes registered before startup stay unavailable until the server opens', async () => {
+  const app = new FineServer()
+  let calls = 0
+
+  app.get('/', (c) => {
+    calls++
+
+    return c.text('ready')
+  })
+
+  expect(() => app.logger).toThrow(/open/)
+  expect(() => app.datastore).toThrow(/open/)
+  const unavailable = await app.request('/')
+
+  expect(unavailable.status).toBe(503)
+  expect(await unavailable.json()).toEqual({
+    errors: [{ status: 503, title: 'Service Unavailable', detail: 'The service is temporarily unavailable' }],
+  })
+  expect(calls).toBe(0)
+  await app.open()
+  expect(await (await app.request('/')).text()).toBe('ready')
+  expect(calls).toBe(1)
+  await app.close()
+})
+
+test('a failing router is rejected before opening storage', async () => {
+  const router = {
+    name: 'failing router',
+    /** Reject middleware registration during startup. */
+    add() {
+      throw new Error('router setup failed')
+    },
+    /** No request should be dispatched after startup fails. */
+    match(): never {
+      throw new Error('unexpected dispatch')
+    },
+  }
+  const supplied = createSqliteDatastore(':memory:')
+  const opening = spyOn(datastores, 'openDatastore')
+
+  try {
+    expect(() => new FineServer({ router })).toThrow('router setup failed')
+    expect(() => new FineServer({ router, datastore: supplied })).toThrow('router setup failed')
+    expect(opening).not.toHaveBeenCalled()
+    await supplied.ping()
+  } finally {
+    opening.mockRestore()
+    await supplied.close()
+  }
+})
+
+test('concurrent servers share frozen settings and a logger while retaining distinct connections', async () => {
+  const first = new FineServer()
+  const second = new FineServer()
+
+  await Promise.all([first.open(), second.open()])
+
+  try {
+    expect(first.config).toBeDefined()
+    expect(Object.isFrozen(first.config)).toBe(true)
+    expect(first.config).toBe(second.config)
+    expect(first.logger).toBe(await getLogger())
+    expect(first.logger).toBe(second.logger)
+    expect(first.datastore).not.toBe(second.datastore)
+  } finally {
+    await Promise.all([first.close(), second.close()])
+  }
+})
+
+test('concurrent and repeated opens share startup and a failed attempt leaves the server retryable', async () => {
+  const app = new FineServer()
+  const pending = Promise.withResolvers<datastores.Datastore>()
+  const connection = createSqliteDatastore(':memory:')
+  const opening = spyOn(datastores, 'openDatastore')
+    .mockRejectedValueOnce(new ConnectionError())
+    .mockReturnValueOnce(pending.promise)
+
+  app.get('/', (c) => c.text('ready'))
+
+  try {
+    await expect(app.open()).rejects.toBeInstanceOf(ConnectionError)
+    expect((await app.request('/')).status).toBe(503)
+    const first = app.open()
+    const second = app.open()
+
+    expect((await app.request('/')).status).toBe(503)
+    expect(() => app.datastore).toThrow(/open/)
+    pending.resolve(connection)
+    await Promise.all([first, second])
+    await app.open()
+    expect(opening).toHaveBeenCalledTimes(2)
+    expect(app.datastore).toBe(connection)
+    expect((await app.request('/')).status).toBe(200)
+  } finally {
+    pending.resolve(connection)
+    opening.mockRestore()
+    await app.close()
+    await connection.close()
+  }
+})
+
+test('closing during startup prevents publication and releases the connection once before reopening', async () => {
+  const app = new FineServer()
+  const pending = Promise.withResolvers<datastores.Datastore>()
+  const first = createSqliteDatastore(':memory:')
+  const second = createSqliteDatastore(':memory:')
+  const release = Promise.withResolvers<void>()
+  const close = spyOn(first, 'close').mockImplementationOnce(() => release.promise)
+  const opening = spyOn(datastores, 'openDatastore').mockReturnValueOnce(pending.promise).mockResolvedValueOnce(second)
+
+  app.get('/', (c) => c.text('ready'))
+
+  try {
+    await app.close()
+    const startup = app.open()
+    const closing = Promise.all([app.close(), app.close()])
+
+    pending.resolve(first)
+    await startup
+    expect(() => app.datastore).toThrow(/open/)
+    expect((await app.request('/')).status).toBe(503)
+    expect(close).toHaveBeenCalledTimes(1)
+    const reopen = app.open()
+
+    expect((await app.request('/')).status).toBe(503)
+    expect(opening).toHaveBeenCalledTimes(1)
+    release.resolve()
+    await closing
+    await reopen
+    expect(app.datastore).toBe(second)
+    expect((await app.request('/')).status).toBe(200)
+    await app.close()
+    await expect(second.ping()).rejects.toBeInstanceOf(ConnectionError)
+    expect((await app.request('/')).status).toBe(503)
+    expect(() => app.logger).toThrow(/open/)
+  } finally {
+    pending.resolve(first)
+    release.resolve()
+    opening.mockRestore()
+    close.mockRestore()
+    await first.close()
+    await second.close()
+  }
+})
+
+test('closing a failed opening does not clear the next attempt', async () => {
+  const app = new FineServer()
+  const pending = Promise.withResolvers<datastores.Datastore>()
+  const connection = createSqliteDatastore(':memory:')
+  const opening = spyOn(datastores, 'openDatastore')
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(connection)
+
+  try {
+    const failed = app.open()
+    const closed = app.close()
+    const retry = app.open()
+
+    pending.reject(new ConnectionError())
+    await expect(failed).rejects.toBeInstanceOf(ConnectionError)
+    await closed
+    await retry
+    expect(app.datastore).toBe(connection)
+    expect(opening).toHaveBeenCalledTimes(2)
+  } finally {
+    opening.mockRestore()
+    await app.close()
+    await connection.close()
   }
 })

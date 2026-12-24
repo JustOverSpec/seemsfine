@@ -18,7 +18,11 @@ import {
 import example from '../../../examples/02-error-handling.ts'
 
 test('missing routes identify the method and path without the query', async () => {
-  const response = await new FineServer().request('/missing?private=value', { method: 'PATCH' })
+  const app = new FineServer()
+
+  await app.open()
+
+  const response = await app.request('/missing?private=value', { method: 'PATCH' })
 
   expect(response.status).toBe(404)
   expect(await response.json()).toEqual({
@@ -27,12 +31,14 @@ test('missing routes identify the method and path without the query', async () =
 })
 
 /** Trigger an exception through Hono's normal request dispatch. */
-function requestFailure(error: Error) {
+async function requestFailure(error: Error) {
   const app = new FineServer()
 
   app.get('/example', () => {
     throw error
   })
+
+  await app.open()
 
   return app.request('/example')
 }
@@ -107,6 +113,8 @@ test('an exception built on the request context replaces body headers and keeps 
     throw new HTTPException(401, { res })
   })
 
+  await app.open()
+
   const response = await app.request('/protected')
 
   expect(response.status).toBe(401)
@@ -129,6 +137,8 @@ test('a Basic Auth challenge has a public status title when the exception has no
     }),
     (c) => c.text('Members only'),
   )
+
+  await app.open()
 
   const response = await app.request('/protected')
 
@@ -158,6 +168,7 @@ test.each(['respond', 'exit'])('a request-time connection failure follows the %s
     const app = new FineServer()
     app.get('/db', c => { createSqliteDatastore(process.cwd()); return c.text('opened') })
     app.get('/health', c => c.text('healthy'))
+    await app.open()
     const failed = await app.request('/db?private=value', { headers: { 'x-request-id': 'db-request' } })
     const health = await app.request('/health')
     const id = failed.headers.get('x-request-id')
@@ -209,6 +220,7 @@ test('client and server errors log diagnostics once without query strings or rou
     const app = new FineServer()
     app.post('/bad', () => { throw new BadRequestError() })
     app.get('/broken', () => { throw new Error('private details') })
+    await app.open()
     const bad = await app.request('/bad?secret=hidden', { method: 'POST', headers: { 'x-request-id': 'known' } })
     const broken = await app.request('/broken')
     await app.request('/missing')
@@ -258,6 +270,8 @@ test('applications can replace both default handlers', async () => {
   })
   app.onError((_error, c) => c.text('custom error', 500))
   app.notFound((c) => c.text('custom missing', 404))
+
+  await app.open()
 
   expect(await (await app.request('/broken/')).text()).toBe('custom error')
   expect(await (await app.request('/missing')).text()).toBe('custom missing')

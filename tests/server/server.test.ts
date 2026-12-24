@@ -17,6 +17,7 @@ test('FineServer assigns distinct request IDs even when logging is silent', () =
     const app = new FineServer()
     app.get('/json', c => c.json({ ok: true }))
     app.get('/text', c => c.text('ok'))
+    await app.open()
     for (const path of ['/json', '/text', '/missing']) {
       const response = await app.request(path)
       console.log(response.headers.get('x-request-id'))
@@ -40,6 +41,8 @@ test('a routed FineServer shares the request ID of the outer server', async () =
   inner.get('/', (c) => c.text(c.var.requestId))
   outer.route('/child', inner)
 
+  await Promise.all([outer.open(), inner.open()])
+
   const response = await outer.request('/child')
 
   expect(response.headers.get('x-request-id')).toBe(await response.text())
@@ -49,10 +52,9 @@ test.each(['logtape', 'pino', 'evlog'])(
   '%s scopes example logs and leaves the application logger unchanged',
   (library) => {
     const script = `
-      import { logger } from 'seemsfine'
       import app from './examples/03-request-context.ts'
       const response = await app.request('/orders/42', { headers: { 'x-request-id': 'example' } })
-      logger.info('outside')
+      app.logger.info('outside')
       console.log(await response.text())
     `
     const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
