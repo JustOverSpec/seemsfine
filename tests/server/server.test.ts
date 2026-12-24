@@ -1,9 +1,14 @@
-import { expect, test } from 'bun:test'
+import { expect, onTestFinished, test } from 'bun:test'
+import { Hono } from 'hono'
 
+import { requestContext } from '#middleware'
 import { FineServer } from '#server'
-import app from '../../examples/01-hello-world.ts'
+import { getLogger } from '#services'
 
 test('the Hello World example serves plain text at GET /', async () => {
+  const { default: app } = await import('../../examples/01-hello-world.ts')
+
+  onTestFinished(() => app.close())
   const response = await app.request('/')
 
   expect(response.status).toBe(200)
@@ -33,14 +38,15 @@ test('FineServer assigns distinct request IDs even when logging is silent', () =
   for (const id of ids) expect(id).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/)
 })
 
-test('a routed FineServer shares the request ID of the outer server', async () => {
+test('a routed Hono app with request middleware shares the request ID of the outer server', async () => {
   const outer = new FineServer()
-  const inner = new FineServer()
+  const inner = new Hono().use(requestContext(await getLogger()))
 
   inner.get('/', (c) => c.text(c.var.requestId))
   outer.route('/child', inner)
 
-  await Promise.all([outer.open(), inner.open()])
+  await outer.open()
+  onTestFinished(() => outer.close())
 
   const response = await outer.request('/child')
 

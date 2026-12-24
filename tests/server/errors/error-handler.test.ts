@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, onTestFinished, test } from 'bun:test'
 import { basicAuth } from 'hono/basic-auth'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
@@ -14,12 +14,12 @@ import {
   RecordNotFoundError,
   UniqueViolationError,
 } from '#seemsfine'
-import example from '../../../examples/02-error-handling.ts'
 
 test('missing routes identify the method and path without the query', async () => {
   const app = new FineServer()
 
   await app.open()
+  onTestFinished(() => app.close())
 
   const response = await app.request('/missing?private=value', { method: 'PATCH' })
 
@@ -38,6 +38,7 @@ async function requestFailure(error: Error) {
   })
 
   await app.open()
+  onTestFinished(() => app.close())
 
   return app.request('/example')
 }
@@ -113,6 +114,7 @@ test('an exception built on the request context replaces body headers and keeps 
   })
 
   await app.open()
+  onTestFinished(() => app.close())
 
   const response = await app.request('/protected')
 
@@ -138,6 +140,7 @@ test('a Basic Auth challenge has a public status title when the exception has no
   )
 
   await app.open()
+  onTestFinished(() => app.close())
 
   const response = await app.request('/protected')
 
@@ -271,20 +274,31 @@ test('applications can replace both default handlers', async () => {
   app.notFound((c) => c.text('custom missing', 404))
 
   await app.open()
+  onTestFinished(() => app.close())
 
   expect(await (await app.request('/broken/')).text()).toBe('custom error')
   expect(await (await app.request('/missing')).text()).toBe('custom missing')
 })
 
+/** Reopen the cached example for each request and release it after the test. */
+async function postUser(body: string) {
+  const { default: example } = await import('../../../examples/02-error-handling.ts')
+
+  await example.open()
+  onTestFinished(() => example.close())
+
+  return example.request('/users', { method: 'POST', body })
+}
+
 test('the example accepts valid JSON and returns parsed data', async () => {
-  const response = await example.request('/users', { method: 'POST', body: '{"name":"  Ada  "}' })
+  const response = await postUser('{"name":"  Ada  "}')
 
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual({ name: 'Ada' })
 })
 
 test('the example reports malformed JSON without exposing the input', async () => {
-  const response = await example.request('/users', { method: 'POST', body: 'secret' })
+  const response = await postUser('secret')
 
   expect(response.status).toBe(400)
   expect(await response.json()).toEqual({
@@ -293,7 +307,7 @@ test('the example reports malformed JSON without exposing the input', async () =
 })
 
 test('the example reports each input issue and each unknown key without exposing values', async () => {
-  const response = await example.request('/users', { method: 'POST', body: '{"name":42,"id":"secret","age":10}' })
+  const response = await postUser('{"name":42,"id":"secret","age":10}')
 
   expect(response.status).toBe(422)
   expect(await response.json()).toEqual({

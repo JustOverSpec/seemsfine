@@ -1,9 +1,10 @@
-import { config, FineServer } from 'seemsfine'
+import { FineServer } from 'seemsfine'
+import { getConfig } from 'seemsfine/services'
 
 // Set FINE_DEPLOYMENT_MODE=MULTI to try blue.seemsfine.localhost and green.seemsfine.localhost.
 const domains = new Map(
   ['Blue', 'Green'].map((name) => {
-    const hostname = `${name.toLowerCase()}.${config.deploymentDomain}`
+    const hostname = `${name.toLowerCase()}.${getConfig().deploymentDomain}`
 
     return [hostname, { hostname, name }]
   }),

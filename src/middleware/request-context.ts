@@ -18,7 +18,7 @@ const initialized = new WeakSet<Context>()
 /** Give downstream handlers a request ID, a scoped logger and an elapsed timer. */
 export function requestContext(logger: Logger): MiddlewareHandler<{ Variables: FineRequestVariables }> {
   return (c, next) => {
-    // Hono's route() can run multiple servers' middleware on the same context.
+    // Hono's route() can run multiple request context handlers on the same context.
     if (initialized.has(c)) return next()
 
     return resolveId(c, async () => {

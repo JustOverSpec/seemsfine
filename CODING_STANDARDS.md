@@ -14,15 +14,17 @@ These are the conventions specific to SeemsFine. See [Contributing to SeemsFine]
 
 ## Layout and public API
 
-Keep server code in `src/server/` and configuration in `src/server/config/`. Export each public API through its directory’s `index.ts` and declare package entry points in `package.json`.
+Keep server code in `src/server/` and configuration in `src/server/config/`. Declare package entry points in `package.json`. Export public APIs through each directory’s `index.ts`, except for `seemsfine/services`, which exposes the service getters directly from `src/server/services.ts`.
 
 `FineServer` extends `Hono` directly. Use the inherited routing, middleware and request methods. Keep numbered [examples](examples/01-hello-world.ts) in `examples/` and import the package as a downstream app would.
 
 Use the `#` subpath imports in `package.json` for shared modules in framework code and tests. Keep nearby imports relative. Use public package names in examples and tests of package exports.
 
+Only one `FineServer` can be active per process. Await `app.close()` before opening another server. Import `getDatastore` from `seemsfine/services` and call `getDatastore()` after `await app.open()` to use its connection. The server closes connections it opens. Callers close connections they supply.
+
 ## Configuration
 
-Import `config` from `#config` inside the framework and from `seemsfine/config` in applications. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `new FineConfig()`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
+Import `getConfig` from `#services` inside the framework and from `seemsfine/services` in applications. Service providers use `#config` directly to avoid circular imports. The existing `config` exports from `seemsfine` and `seemsfine/config` remain supported. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `new FineConfig()`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
 
 ## TypeScript
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Hono } from 'hono'
 
+import { domain } from '#middleware'
 import { ConfigurationError, ConnectionError, FineServer } from '#seemsfine'
 
 await assert.rejects(new FineServer().open(), { name: ConfigurationError.name, message: /resolveDomain/ })
@@ -19,8 +20,8 @@ const app = new FineServer({
 })
 
 app.use(async (c, next) => {
-  c.header('plan', c.get('domain')?.plan ?? 'missing')
   await next()
+  c.header('plan', c.get('domain')?.plan ?? 'missing')
 })
 app.get('/record', (c) => c.json(c.get('domain')))
 
@@ -35,12 +36,17 @@ child.post('/record', async (c) => {
 })
 app.route('/child', child)
 
-const restricted = new FineServer({ resolveDomain: () => undefined })
+const restricted = new Hono().use(domain(() => undefined))
 
 restricted.get('/', (c) => c.text('restricted'))
 app.route('/restricted', restricted)
 
-await Promise.all([app.open(), restricted.open()])
+const inner = new Hono().use(domain((hostname) => ({ hostname, region: 'west' })))
+
+inner.get('/', (c) => c.text(c.var.domain?.region ?? 'missing'))
+app.route('/inner', inner)
+
+await app.open()
 
 const response = await app.request('https://BLUE.test.example:3000/record/?domain=green.test.example', {
   headers: { 'X-Forwarded-Host': green.hostname },
@@ -92,28 +98,29 @@ const overlapping = await Promise.all(
 
 assert.deepEqual(overlapping, [blue, green])
 assert.deepEqual(lookups, [blue.hostname, green.hostname])
-// An outer registration must not bypass a routed server's own registry.
+// An outer registration must not bypass a routed app's own registry.
 assert.equal((await app.request('https://blue.test.example/restricted/')).status, 404)
-// A routed server can resolve a different record shape for the same hostname.
-const outer = new FineServer({ resolveDomain: () => blue })
-const inner = new FineServer({ resolveDomain: (hostname) => ({ hostname, region: 'west' }) })
-
-outer.use(async (c, next) => {
-  await next()
-  c.header('plan', c.var.domain?.plan ?? 'missing')
-})
-inner.get('/', (c) => c.text(c.var.domain?.region ?? 'missing'))
-outer.route('/inner', inner)
-
-await Promise.all([outer.open(), inner.open()])
-
-const nested = await outer.request('https://blue.test.example/inner')
+// A routed app can resolve a different record shape for the same hostname.
+const nested = await app.request('https://blue.test.example/inner')
 
 assert.equal(await nested.text(), 'west')
 assert.equal(nested.headers.get('plan'), 'basic')
 
 domains.delete(green.hostname)
 await assertUnserved(green.hostname)
+
+const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch })
+
+try {
+  const url = new URL('/record', server.url)
+  const headers = { Host: 'BLUE.TEST.EXAMPLE:3000', 'X-Forwarded-Host': green.hostname }
+
+  assert.deepEqual(await (await fetch(url, { headers })).json(), blue)
+  assert.equal((await fetch(url, { headers: { Host: 'bad:port' } })).status, 400)
+} finally {
+  await server.stop(true)
+  await app.close()
+}
 
 for (const [error, status] of [
   [new ConnectionError(500, 'secret'), 503],
@@ -131,18 +138,7 @@ for (const [error, status] of [
   assert.equal(result.status, status)
   assert.equal(result.headers.get('X-Request-Id'), 'lookup')
   assert.doesNotMatch(await result.text(), /secret/)
-}
-
-const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch })
-
-try {
-  const url = new URL('/record', server.url)
-  const headers = { Host: 'BLUE.TEST.EXAMPLE:3000', 'X-Forwarded-Host': green.hostname }
-
-  assert.deepEqual(await (await fetch(url, { headers })).json(), blue)
-  assert.equal((await fetch(url, { headers: { Host: 'bad:port' } })).status, 400)
-} finally {
-  await server.stop(true)
+  await failing.close()
 }
 
 const { default: example } = await import('../../../examples/04-deployment-modes.ts')
@@ -150,3 +146,4 @@ const { default: example } = await import('../../../examples/04-deployment-modes
 assert.equal(await (await example.request('https://blue.test.example/')).text(), 'Hello Blue!')
 assert.equal(await (await example.request('https://green.test.example/')).text(), 'Hello Green!')
 assert.equal((await example.request('https://unknown.test.example/')).status, 404)
+await example.close()

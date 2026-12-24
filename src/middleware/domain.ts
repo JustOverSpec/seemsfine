@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
-import { config } from '#config'
+import { getConfig } from '#services'
 
 /** The lowercase hostname identifies the domain. Applications can add their own fields. */
 export type FineDomain = {
@@ -29,7 +29,7 @@ export function domain<D extends FineDomain>(
 
     if (
       !z.regexes.domain.test(hostname) ||
-      hostname.slice(separator + 1) !== config.deploymentDomain ||
+      hostname.slice(separator + 1) !== getConfig().deploymentDomain ||
       label === 'deployment' ||
       label === 'docs'
     ) {
@@ -40,7 +40,7 @@ export function domain<D extends FineDomain>(
 
     if (record?.hostname !== hostname) return c.notFound()
 
-    // Routed servers share a Hono context, but each resolver can return different fields.
+    // Routed middleware shares a Hono context, but each resolver can return different fields.
     const previous = c.get('domain')
 
     c.set('domain', record)

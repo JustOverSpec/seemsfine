@@ -6,7 +6,7 @@ export const serverVariables = {
     schema: z
       .stringbool({ truthy: ['true'], falsy: ['false'], case: 'sensitive' })
       .prefault('true')
-      .describe('Suppress the startup configuration report on stderr without disabling application logs.'),
+      .describe('Suppress the configuration report and startup messages on stderr without disabling application logs.'),
   },
   FINE_SERVER_LISTEN_IP: {
     name: 'serverListenIp',

@@ -5,7 +5,7 @@ import { STATUS_CODES } from 'node:http'
 import { HTTPException } from 'hono/http-exception'
 
 import type { FineRequestVariables } from '#middleware'
-import { config } from '#config'
+import { getConfig } from '#services'
 import { BadRequestError, ConnectionError, FineError, InputValidationError } from './errors.ts'
 
 const bodyHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'etag', 'transfer-encoding'])
@@ -36,7 +36,7 @@ export function handleError<V extends FineRequestVariables>(error: Error, c: Con
   if (error instanceof ConnectionError) {
     const fields = { elapsedMs: elapsedMs(), err: error, status: 503 }
 
-    if (config.datastoreConnectionErrorAction === 'exit') {
+    if (getConfig().datastoreConnectionErrorAction === 'exit') {
       logger.fatal(fields, 'Datastore connection failed')
       process.exit(1)
     }

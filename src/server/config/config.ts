@@ -72,7 +72,7 @@ function loadConfig(): FineConfig {
 
     const table = [formatRow('Environment Variable', 'Value', 'Source'), ...rows]
 
-    writeSync(process.stderr.fd, `${table.join('\n')}\n`)
+    writeSync(process.stderr.fd, `${table.join('\n')}\n🛠️  configuration applied\n`)
   }
 
   return settings

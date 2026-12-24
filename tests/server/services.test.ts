@@ -184,3 +184,107 @@ test('standalone callers share one logger without opening a datastore', () => {
 
   expect(result.exitCode, result.stderr.toString()).toBe(0)
 })
+
+test('startup reports only the applied configuration when Multi has no domain resolver', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { ConfigurationError, FineServer } from 'seemsfine'
+    await assert.rejects(new FineServer().open(), ConfigurationError)
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_DEPLOYMENT_MODE: 'MULTI' },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  expect(result.stdout.toString()).toBe('')
+  expect(result.stderr.toString().trim()).toEndWith('🛠️  configuration applied')
+})
+
+test('startup reports logging once and no datastore success when the connection fails', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { ConnectionError, FineServer, getLogger } from 'seemsfine'
+    const app = new FineServer()
+    await Promise.all([getLogger(), assert.rejects(app.open(), ConnectionError)])
+    await assert.rejects(app.open(), ConnectionError)
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SQLITE_PATH: import.meta.dir },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  expect(result.stdout.toString()).toBe('')
+  expect(result.stderr.toString().trim()).toEndWith('🛠️  configuration applied\n📝 logging configured')
+})
+
+test('services share the lazy application config and logger with the original exports', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { FineServer, getLogger as originalLogger } from 'seemsfine'
+    import { config } from 'seemsfine/config'
+    import { getConfig, getLogger } from 'seemsfine/services'
+    const settings = getConfig()
+    assert.equal(settings, config)
+    assert.equal(settings, new FineServer().config)
+    assert.ok(Object.isFrozen(settings))
+    process.env.FINE_SERVER_LISTEN_PORT = '4100'
+    assert.equal(settings.serverListenPort, 4100)
+    assert.equal(await getLogger(), await originalLogger())
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SERVER_LISTEN_PORT: 'invalid' },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  expect(result.stderr.toString()).toBe('')
+  expect(result.stdout.toString()).toBe('')
+})
+
+test('getDatastore follows the server lifetime and startup is silent by default', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { FineServer } from 'seemsfine'
+    import { getDatastore } from 'seemsfine/services'
+    const app = new FineServer()
+    assert.throws(() => getDatastore(), /open/)
+    const opening = app.open()
+    assert.throws(() => getDatastore(), /open/)
+    await opening
+    const original = getDatastore()
+    assert.equal(original, app.datastore)
+    const closing = app.close()
+    assert.throws(() => getDatastore(), /open/)
+    await closing
+    assert.throws(() => getDatastore(), /open/)
+    await app.open()
+    assert.notEqual(getDatastore(), original)
+    await app.close()
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SQLITE_PATH: ':memory:' },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  expect(result.stderr.toString()).toBe('')
+  expect(result.stdout.toString()).toBe('')
+})
+
+test('verbose startup reports shared services once and each successful datastore opening', () => {
+  const script = `
+    import { FineServer } from 'seemsfine'
+    const app = new FineServer()
+    await Promise.all([app.open(), app.open()])
+    await app.close()
+    await app.open()
+    await app.close()
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_SILENT_STARTUP: 'false', FINE_SERVER_LOG_LEVEL: 'silent' },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  expect(result.stdout.toString()).toBe('')
+  expect(result.stderr.toString().trim()).toEndWith(
+    '🛠️  configuration applied\n📝 logging configured\n🏢 datastore ready\n🏢 datastore ready',
+  )
+})

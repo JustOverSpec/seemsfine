@@ -7,6 +7,7 @@
     "./middleware": "./src/middleware/index.ts",
     "./datastores": "./src/datastores/index.ts",
     "./models": "./src/models/index.ts",
+    "./services": "./src/server/services.ts",
     "./config": "./src/server/config/index.ts"
   },
   "imports": {

@@ -5,11 +5,11 @@ import { every } from 'hono/combine'
 import type { Datastore } from '#datastores'
 import type { FineDomain, FineDomainResolver, FineRequestVariables } from '#middleware'
 import type { Logger } from '../logging/logger.ts'
-import { config } from '#config'
 import { openDatastore } from '#datastores'
 import { ConfigurationError } from '#errors'
 import { domain, requestContext } from '#middleware'
-import { getLogger } from '#services'
+import { getConfig, getLogger } from '#services'
+import { claimServer, releaseServer } from './active-server.ts'
 import { handleError, handleNotFound, serviceUnavailable } from './errors/error-handler.ts'
 
 type FineServerOptions<D extends FineDomain> = ConstructorParameters<typeof Hono>[0] & {
@@ -28,7 +28,7 @@ type ServerServices = {
 export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
   Variables: FineRequestVariables & { domain: D | undefined }
 }> {
-  readonly config = config
+  readonly config = getConfig()
   readonly #supplied?: Datastore
   readonly #resolveDomain?: FineDomainResolver<D>
   #services?: ServerServices
@@ -53,12 +53,12 @@ export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
 
   /** Read the configured listen address when the runtime needs it. */
   get hostname() {
-    return config.serverListenIp
+    return this.config.serverListenIp
   }
 
   /** Read the configured listen port when the runtime needs it. */
   get port() {
-    return config.serverListenPort
+    return this.config.serverListenPort
   }
 
   /** Return the application logger while this server is ready. */
@@ -77,7 +77,10 @@ export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
 
   /** Validate the deployment and initialize services before admitting requests. */
   async open(): Promise<void> {
-    this.#opening ??= this.#initialize()
+    if (!this.#opening) {
+      claimServer(this)
+      this.#opening = this.#initialize()
+    }
     const opening = this.#opening
 
     try {
@@ -86,7 +89,10 @@ export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
       // A close can retire this attempt while its logger or datastore is still starting.
       if (this.#opening === opening) this.#services = services
     } catch (error) {
-      if (this.#opening === opening) this.#opening = undefined
+      if (this.#opening === opening) {
+        this.#opening = undefined
+        releaseServer(this)
+      }
       throw error
     }
   }
@@ -95,7 +101,7 @@ export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
   async #initialize(): Promise<ServerServices> {
     if (this.#closing) await this.#closing
 
-    const multi = config.deploymentMode === 'MULTI'
+    const multi = this.config.deploymentMode === 'MULTI'
 
     if (multi && typeof this.#resolveDomain !== 'function') {
       throw new ConfigurationError(500, 'MULTI requires resolveDomain')
@@ -105,6 +111,8 @@ export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
     const context = requestContext(logger)
     const middleware = multi && this.#resolveDomain ? every(context, domain(this.#resolveDomain)) : context
     const datastore = this.#supplied ?? (await openDatastore())
+
+    if (!this.config.serverSilentStartup) console.error('🏢 datastore ready')
 
     return { logger, datastore, middleware }
   }
@@ -127,7 +135,10 @@ export class FineServer<D extends FineDomain = FineDomain> extends Hono<{
         () => undefined,
       )
       .finally(() => {
-        if (this.#closing === closing) this.#closing = undefined
+        if (this.#closing !== closing) return
+        this.#closing = undefined
+        // A queued reopen keeps the same reservation through shutdown.
+        if (!this.#opening) releaseServer(this)
       })
 
     this.#closing = closing

@@ -2,21 +2,33 @@ import { expect, spyOn, test } from 'bun:test'
 
 import * as datastores from '#datastores'
 import { createSqliteDatastore } from '#datastores'
-import { ConnectionError, FineServer, getLogger } from '#seemsfine'
+import { ConfigurationError, ConnectionError, FineServer, getLogger } from '#seemsfine'
+import { getDatastore } from '#services'
 
-test('each server owns an independent connection and can close it repeatedly', async () => {
+test('only one server can start, run or close at a time', async () => {
   const first = new FineServer()
   const second = new FineServer()
 
-  await Promise.all([first.open(), second.open()])
-  const original = first.datastore
+  try {
+    const opening = first.open()
 
-  await first.datastore.ping()
-  await first.close()
-  await first.close()
-  await expect(original.ping()).rejects.toBeInstanceOf(ConnectionError)
-  await second.datastore.ping()
-  await second.close()
+    await expect(second.open()).rejects.toBeInstanceOf(ConfigurationError)
+    await opening
+    const original = first.datastore
+
+    await expect(second.open()).rejects.toBeInstanceOf(ConfigurationError)
+    await first.datastore.ping()
+    const closing = first.close()
+
+    await expect(second.open()).rejects.toBeInstanceOf(ConfigurationError)
+    await closing
+    await first.close()
+    await expect(original.ping()).rejects.toBeInstanceOf(ConnectionError)
+    await second.open()
+    await second.datastore.ping()
+  } finally {
+    await Promise.all([first.close(), second.close()])
+  }
 })
 
 test('the server closes its fallback connection when JavaScript supplies null', async () => {
@@ -37,7 +49,7 @@ test('a supplied datastore remains open for its owner', async () => {
     const app = new FineServer({ datastore })
 
     await app.open()
-    expect(app.datastore).toBe(datastore)
+    expect(getDatastore()).toBe(datastore)
     await app.close()
     await datastore.ping()
     await app.open()
@@ -143,19 +155,24 @@ test('a failing router is rejected before opening storage', async () => {
   }
 })
 
-test('concurrent servers share frozen settings and a logger while retaining distinct connections', async () => {
+test('successive servers share frozen settings and a logger but open distinct connections', async () => {
   const first = new FineServer()
   const second = new FineServer()
 
-  await Promise.all([first.open(), second.open()])
+  await first.open()
+  const logger = first.logger
+  const datastore = first.datastore
+
+  await first.close()
+  await second.open()
 
   try {
     expect(first.config).toBeDefined()
     expect(Object.isFrozen(first.config)).toBe(true)
     expect(first.config).toBe(second.config)
-    expect(first.logger).toBe(await getLogger())
-    expect(first.logger).toBe(second.logger)
-    expect(first.datastore).not.toBe(second.datastore)
+    expect(logger).toBe(await getLogger())
+    expect(logger).toBe(second.logger)
+    expect(datastore).not.toBe(second.datastore)
   } finally {
     await Promise.all([first.close(), second.close()])
   }
@@ -173,6 +190,7 @@ test('concurrent and repeated opens share startup and a failed attempt leaves th
 
   try {
     await expect(app.open()).rejects.toBeInstanceOf(ConnectionError)
+    expect(getDatastore).toThrow(/open/)
     expect((await app.request('/')).status).toBe(503)
     const first = app.open()
     const second = app.open()
@@ -220,8 +238,9 @@ test('closing during startup prevents publication and releases the connection on
     expect(opening).toHaveBeenCalledTimes(1)
     release.resolve()
     await closing
+    await expect(new FineServer().open()).rejects.toBeInstanceOf(ConfigurationError)
     await reopen
-    expect(app.datastore).toBe(second)
+    expect(getDatastore()).toBe(second)
     expect((await app.request('/')).status).toBe(200)
     await app.close()
     await expect(second.ping()).rejects.toBeInstanceOf(ConnectionError)
@@ -254,7 +273,8 @@ test('closing a failed opening does not clear the next attempt', async () => {
     await expect(failed).rejects.toBeInstanceOf(ConnectionError)
     await closed
     await retry
-    expect(app.datastore).toBe(connection)
+    expect(getDatastore()).toBe(connection)
+    await expect(new FineServer().open()).rejects.toBeInstanceOf(ConfigurationError)
     expect(opening).toHaveBeenCalledTimes(2)
   } finally {
     opening.mockRestore()
