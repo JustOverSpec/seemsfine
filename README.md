@@ -1,16 +1,26 @@
-# SeemsFine
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark-transparent.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo-light-transparent.png">
+    <img src="docs/logo-light-transparent.png" width="220" height="220" alt="SeemsFine">
+  </picture>
+</h1>
+
+<div align="center">
 
 **Vibe-coded. Suspiciously well engineered.**
 
 An agent-first framework for building web applications.
 
-All the things you forgot to ask your agent for.
+[Hello World](examples/01-hello-world.ts) · [All examples](examples/) · [Contributing](CONTRIBUTING.md)
+
+</div>
 
 ---
 
 ## You have an idea.
 
-You've opened your favourite AI coding tool, described your app and, twelve minutes later, you have something that looks remarkably like a working product.
+You've opened your favorite AI coding tool, described your app and, twelve minutes later, you have something that looks remarkably like a working product.
 
 Lovely.
 
@@ -18,25 +28,24 @@ How are passwords stored? When do sessions expire? Can one customer access anoth
 
 Did you remember CSRF protection?
 
-Does your agent remember CSRF protection?
+Did your agent?
 
-**SeemsFine does.**
+**SeemsFine is for all the things you forgot to ask your agent for.**
 
 ## What's in the box?
 
 The decidedly unglamorous things that make good applications good.
 
 | Feature | What you get |
-|---|---|
-| **Users** | User management and authentication. |
-| **Sessions** | Session management, expiration and revocation. |
-| **Databases** | Database connectivity and persistence. |
-| **Data models** | Define and work with your application's data. |
-| **Web** | Routing, requests, responses and middleware. |
-| **Security** | Password hashing, CSRF protection and secure defaults. |
-| **Errors** | Consistent error handling across your application. |
-| **Logging** | Find out what happened when something inevitably happens. |
-| **Deployment modes** | Solo for single-tenant applications. Multi for multi-tenant applications. |
+| --- | --- |
+| [Web](examples/01-hello-world.ts) | Hono routes and middleware on `FineServer`. |
+| [Errors](examples/02-error-handling.ts) | Consistent JSON errors when a request goes wrong. |
+| [Logging](examples/03-request-context.ts) | Request IDs, logs and timings to find out what went wrong. |
+| [Deployment modes](examples/04-deployment-modes.ts) | Solo for one tenant. Multi for multiple tenants. |
+| [Databases](examples/05-database-connectivity.ts) | SQLite connections and tenant-scoped storage. |
+| [Data models](examples/06-data-models.ts) | Define and validate records with Zod. |
+
+**Planned features** include user accounts, authentication, password hashing, session management and CSRF protection.
 
 You bring the interesting bits.
 
@@ -46,9 +55,7 @@ Most frameworks were designed with a human sitting in front of a keyboard.
 
 Increasingly, that human is sitting in front of a keyboard explaining what they'd like for lunch while an agent builds a subscription management platform.
 
-SeemsFine takes that into account.
-
-SeemsFine is designed around
+SeemsFine gives your agent a few things it can count on.
 
 - Predictable project structure.
 - Consistent APIs and conventions.
@@ -59,7 +66,7 @@ SeemsFine is designed around
 
 Your agent should spend its context window understanding your application.
 
-SeemsFine already handles sessions.
+SeemsFine already gives every request an ID.
 
 ## A perfectly reasonable way to build an app
 
