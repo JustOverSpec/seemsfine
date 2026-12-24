@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite'
 import { SQLiteError } from 'bun:sqlite'
 
 import type { DatastoreScope, ScopedRecords } from '../contract.ts'
-import { InputValidationError, QueryError, UniqueViolationError } from '../../server/errors/errors.ts'
+import { InputValidationError, QueryError, UniqueViolationError } from '#errors'
 import { DatastoreRecord, ListPage } from '../contract.ts'
 
 /** Reject identifiers that cannot be round-tripped through SQLite text bindings. */

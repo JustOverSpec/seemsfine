@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
-import { ConfigurationError } from 'seemsfine'
-import { FineConfig } from 'seemsfine/config'
+import { FineConfig } from '#config'
+import { ConfigurationError } from '#errors'
 
 test('deployment defaults to Solo', () => {
   expect(new FineConfig({}).deploymentMode).toBe('SOLO')

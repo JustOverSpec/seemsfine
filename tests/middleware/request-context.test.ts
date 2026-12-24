@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { Hono } from 'hono'
 
-import { getLogger } from 'seemsfine'
-import { requestContext } from 'seemsfine/middleware'
+import { requestContext } from '#middleware'
+import { getLogger } from '#services'
 
 const logger = await getLogger()
 const uuid = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/

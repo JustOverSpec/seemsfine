@@ -13,8 +13,7 @@ import {
   QueryError,
   RecordNotFoundError,
   UniqueViolationError,
-} from 'seemsfine'
-
+} from '#seemsfine'
 import example from '../../../examples/02-error-handling.ts'
 
 test('missing routes identify the method and path without the query', async () => {

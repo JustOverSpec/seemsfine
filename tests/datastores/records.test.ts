@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 
-import type { Datastore, DatastoreScope } from 'seemsfine/datastores'
-import { ConnectionError, InputValidationError } from 'seemsfine'
-import { config } from 'seemsfine/config'
-import { DatastoreRecord, openDatastore } from 'seemsfine/datastores'
+import type { Datastore, DatastoreScope } from '#datastores'
+import { config } from '#config'
+import { DatastoreRecord, openDatastore } from '#datastores'
+import { ConnectionError, InputValidationError } from '#errors'
 
 // An inherited environment variable overrides .env.test. Never run destructive fixtures on a real database.
 if (config.sqlitePath !== ':memory:') throw new Error('Record tests require FINE_SQLITE_PATH=:memory:')

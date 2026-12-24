@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
-import { config } from 'seemsfine/config'
+import { config } from '#config'
 
 /** The lowercase hostname identifies the domain. Applications can add their own fields. */
 export type FineDomain = {

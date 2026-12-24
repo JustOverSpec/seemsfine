@@ -18,9 +18,11 @@ Keep server code in `src/server/` and configuration in `src/server/config/`. Exp
 
 `FineServer` extends `Hono` directly. Use the inherited routing, middleware and request methods. Keep numbered [examples](examples/01-hello-world.ts) in `examples/` and import the package as a downstream app would.
 
+Use the `#` subpath imports in `package.json` for shared modules in framework code and tests. Keep nearby imports relative. Use public package names in examples and tests of package exports.
+
 ## Configuration
 
-Import `config` from `seemsfine/config` where a setting is used. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `new FineConfig()`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
+Import `config` from `#config` inside the framework and from `seemsfine/config` in applications. Read settings inside functions so importing the framework has no startup side effects. The first property read validates the whole environment with `new FineConfig()`, freezes the shared settings and prints the optional startup report. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/server/config/configs/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
 
 ## TypeScript
 

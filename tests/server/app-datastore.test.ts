@@ -1,8 +1,8 @@
 import { expect, spyOn, test } from 'bun:test'
 
-import { ConnectionError, FineServer, getLogger } from 'seemsfine'
-import * as datastores from 'seemsfine/datastores'
-import { createSqliteDatastore } from 'seemsfine/datastores'
+import * as datastores from '#datastores'
+import { createSqliteDatastore } from '#datastores'
+import { ConnectionError, FineServer, getLogger } from '#seemsfine'
 
 test('each server owns an independent connection and can close it repeatedly', async () => {
   const first = new FineServer()

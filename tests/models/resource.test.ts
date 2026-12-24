@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { z } from 'zod'
 
-import { Resource } from 'seemsfine/models'
+import { Resource } from '#models'
 
 const resource = {
   id: '123e4567-e89b-12d3-a456-426614174000',

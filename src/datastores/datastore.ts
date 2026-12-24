@@ -1,6 +1,5 @@
-import { config } from 'seemsfine/config'
-
 import type { Datastore } from './contract.ts'
+import { config } from '#config'
 import { createSqliteDatastore } from './sqlite/sqlite.ts'
 
 /** Open the configured datastore. The caller must close it. */

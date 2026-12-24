@@ -14,7 +14,7 @@ import {
   RecordNotFoundError,
   TransactionError,
   UniqueViolationError,
-} from 'seemsfine'
+} from '#errors'
 
 test('FineError accepts an omitted status and an explicit title', () => {
   const error = new FineError(undefined, 'unexpected')

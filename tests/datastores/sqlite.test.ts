@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { ConnectionError, InputValidationError } from 'seemsfine'
-import { createSqliteDatastore, SqliteDatastore } from 'seemsfine/datastores'
+import { createSqliteDatastore, SqliteDatastore } from '#datastores'
+import { ConnectionError, InputValidationError } from '#errors'
 
 test('an in-memory connection responds to a ping and closes repeatedly', async () => {
   const store = createSqliteDatastore(':memory:')

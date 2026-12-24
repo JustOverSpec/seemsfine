@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { z } from 'zod'
 
-import type { RecordFieldConstraints, RecordSchemaConstraints } from 'seemsfine/datastores'
-import { Resource } from 'seemsfine/models'
+import type { RecordFieldConstraints, RecordSchemaConstraints } from '#datastores'
+import { Resource } from '#models'
 
 test('field and compound constraints accompany existing schema metadata', () => {
   const reference: RecordFieldConstraints = { unique: true }

@@ -1,7 +1,7 @@
 import type { output } from 'zod'
 import { writeSync } from 'node:fs'
 
-import { ConfigurationError } from '../errors/errors.ts'
+import { ConfigurationError } from '#errors'
 import { datastoreVariables } from './configs/datastores/datastore.ts'
 import { sqliteVariables } from './configs/datastores/sqlite.ts'
 import { deploymentVariables } from './configs/deployment.ts'

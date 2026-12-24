@@ -10,10 +10,18 @@
     "./config": "./src/server/config/index.ts"
   },
   "imports": {
+    "#config": "./src/server/config/index.ts",
+    "#datastores": "./src/datastores/index.ts",
+    "#errors": "./src/server/errors/errors.ts",
     "#logging": {
       "types": "./src/logging/index.d.ts",
       "default": "./src/logging/index.ts"
-    }
+    },
+    "#middleware": "./src/middleware/index.ts",
+    "#models": "./src/models/index.ts",
+    "#seemsfine": "./src/server/index.ts",
+    "#server": "./src/server/index.ts",
+    "#services": "./src/server/services.ts"
   },
   "scripts": {
     "start": "bun examples/01-hello-world.ts",

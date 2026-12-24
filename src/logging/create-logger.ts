@@ -1,6 +1,5 @@
-import { config } from 'seemsfine/config'
-
 import type { Logger } from './logger.ts'
+import { config } from '#config'
 
 // Check only the peer itself so errors inside installed packages still reach the caller unchanged.
 function requirePeer(name: string) {

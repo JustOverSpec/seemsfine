@@ -1,8 +1,8 @@
 import type { LogLevel, Sink } from '@logtape/logtape'
 import { getAnsiColorFormatter, getConsoleSink, getJsonLinesFormatter, withFilter } from '@logtape/logtape'
-import { config } from 'seemsfine/config'
 
 import type { Logger, LogMethod } from '../logger.ts'
+import { config } from '#config'
 
 export class LogTapeLogger implements Logger {
   readonly #instanceId: string

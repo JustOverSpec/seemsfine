@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { Hono } from 'hono'
 
-import { ConfigurationError, ConnectionError, FineServer } from 'seemsfine'
+import { ConfigurationError, ConnectionError, FineServer } from '#seemsfine'
 
 await assert.rejects(new FineServer().open(), { name: ConfigurationError.name, message: /resolveDomain/ })
 

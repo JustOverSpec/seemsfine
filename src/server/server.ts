@@ -2,16 +2,15 @@ import type { MiddlewareHandler } from 'hono'
 import { Hono } from 'hono'
 import { every } from 'hono/combine'
 
-import type { Datastore } from 'seemsfine/datastores'
-import type { FineDomain, FineDomainResolver, FineRequestVariables } from 'seemsfine/middleware'
-import { config } from 'seemsfine/config'
-import { openDatastore } from 'seemsfine/datastores'
-import { domain, requestContext } from 'seemsfine/middleware'
-
+import type { Datastore } from '#datastores'
+import type { FineDomain, FineDomainResolver, FineRequestVariables } from '#middleware'
 import type { Logger } from '../logging/logger.ts'
+import { config } from '#config'
+import { openDatastore } from '#datastores'
+import { ConfigurationError } from '#errors'
+import { domain, requestContext } from '#middleware'
+import { getLogger } from '#services'
 import { handleError, handleNotFound, serviceUnavailable } from './errors/error-handler.ts'
-import { ConfigurationError } from './errors/errors.ts'
-import { getLogger } from './services.ts'
 
 type FineServerOptions<D extends FineDomain> = ConstructorParameters<typeof Hono>[0] & {
   /** Supply a connection that the caller will close. Otherwise the server opens its own. */

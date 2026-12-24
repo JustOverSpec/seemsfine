@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { FineServer } from 'seemsfine'
-
+import { FineServer } from '#server'
 import app from '../../examples/01-hello-world.ts'
 
 test('the Hello World example serves plain text at GET /', async () => {

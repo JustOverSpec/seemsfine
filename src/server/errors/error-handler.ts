@@ -4,9 +4,8 @@ import type { ZodError, ZodType } from 'zod'
 import { STATUS_CODES } from 'node:http'
 import { HTTPException } from 'hono/http-exception'
 
-import type { FineRequestVariables } from 'seemsfine/middleware'
-import { config } from 'seemsfine/config'
-
+import type { FineRequestVariables } from '#middleware'
+import { config } from '#config'
 import { BadRequestError, ConnectionError, FineError, InputValidationError } from './errors.ts'
 
 const bodyHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'etag', 'transfer-encoding'])

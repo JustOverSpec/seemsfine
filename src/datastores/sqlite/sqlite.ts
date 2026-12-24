@@ -2,10 +2,9 @@ import { Database } from 'bun:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-import { config } from 'seemsfine/config'
-
 import type { Datastore } from '../contract.ts'
-import { ConnectionError } from '../../server/errors/errors.ts'
+import { config } from '#config'
+import { ConnectionError } from '#errors'
 import { enforceUnique, prepareRecords, SqliteScopedRecords } from './records.ts'
 
 /** Retain the underlying failure for server diagnostics. */

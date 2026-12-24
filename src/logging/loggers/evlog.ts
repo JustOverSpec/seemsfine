@@ -1,7 +1,7 @@
 import { initLogger, log } from 'evlog'
-import { config } from 'seemsfine/config'
 
 import type { Logger, LogMethod } from '../logger.ts'
+import { config } from '#config'
 
 export class EvlogLogger implements Logger {
   readonly #instanceId: string

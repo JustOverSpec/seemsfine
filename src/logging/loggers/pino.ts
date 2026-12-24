@@ -1,9 +1,9 @@
 import pino from 'pino'
 
 import type pinoPretty from 'pino-pretty'
-import { config } from 'seemsfine/config'
 
 import type { Logger, LogMethod } from '../logger.ts'
+import { config } from '#config'
 
 export class PinoLogger implements Logger {
   readonly trace: LogMethod
