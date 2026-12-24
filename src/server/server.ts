@@ -1,10 +1,13 @@
 import { Hono } from 'hono'
 
+import type { FineRequestVariables } from 'seemsfine/middleware'
 import { config } from 'seemsfine/config'
+import { requestContext } from 'seemsfine/middleware'
 
 import { handleError, handleNotFound } from './errors/error-handler.ts'
+import { logger } from './services.ts'
 
-export class FineServer extends Hono {
+export class FineServer extends Hono<{ Variables: FineRequestVariables }> {
   readonly hostname = config.serverListenIp
   readonly port = config.serverListenPort
 
@@ -13,5 +16,6 @@ export class FineServer extends Hono {
     super(options)
     this.onError(handleError)
     this.notFound(handleNotFound)
+    this.use(requestContext(logger))
   }
 }

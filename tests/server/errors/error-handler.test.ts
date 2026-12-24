@@ -157,9 +157,10 @@ test.each(['respond', 'exit'])('a request-time connection failure follows the %s
     const app = new FineServer()
     app.get('/db', () => { throw new ConnectionError(500, 'private database name') })
     app.get('/health', c => c.text('healthy'))
-    const failed = await app.request('/db?private=value')
+    const failed = await app.request('/db?private=value', { headers: { 'x-request-id': 'db-request' } })
     const health = await app.request('/health')
-    console.log(JSON.stringify({ status: failed.status, body: await failed.json(), health: await health.text() }))
+    const id = failed.headers.get('x-request-id')
+    console.log(JSON.stringify({ id, status: failed.status, body: await failed.json(), health: await health.text() }))
   `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
     env: { FINE_DATASTORE_CONNECTION_ERROR_ACTION: action, FINE_SERVER_LOG_LIBRARY: 'pino' },
@@ -171,7 +172,9 @@ test.each(['respond', 'exit'])('a request-time connection failure follows the %s
     .map((line) => JSON.parse(line))
 
   expect(result.stderr.toString()).toBe('')
+  expect(lines[0].elapsedMs).toBeGreaterThanOrEqual(0)
   expect(lines[0]).toMatchObject({
+    requestId: 'db-request',
     level: action === 'exit' ? 60 : 50,
     path: '/db',
     method: 'GET',
@@ -185,6 +188,7 @@ test.each(['respond', 'exit'])('a request-time connection failure follows the %s
   } else {
     expect(result.exitCode).toBe(0)
     expect(lines[1]).toEqual({
+      id: 'db-request',
       status: 503,
       body: {
         errors: [{ status: 503, title: 'Service Unavailable', detail: 'The service is temporarily unavailable' }],
@@ -200,9 +204,10 @@ test('client and server errors log diagnostics once without query strings or rou
     const app = new FineServer()
     app.post('/bad', () => { throw new BadRequestError() })
     app.get('/broken', () => { throw new Error('private details') })
-    await app.request('/bad?secret=hidden', { method: 'POST' })
-    await app.request('/broken')
+    const bad = await app.request('/bad?secret=hidden', { method: 'POST', headers: { 'x-request-id': 'known' } })
+    const broken = await app.request('/broken')
     await app.request('/missing')
+    console.log(JSON.stringify([bad.headers.get('x-request-id'), broken.headers.get('x-request-id')]))
   `
   const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
     env: { FINE_SERVER_LOG_LIBRARY: 'pino' },
@@ -214,9 +219,17 @@ test('client and server errors log diagnostics once without query strings or rou
     .map((line) => JSON.parse(line))
 
   expect(result.exitCode).toBe(0)
+  const [badId, brokenId] = logs.pop()
+
+  expect(badId).toBe('known')
+  expect(brokenId).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/)
   expect(logs).toHaveLength(2)
+
+  for (const log of logs) expect(log.elapsedMs).toBeGreaterThanOrEqual(0)
+
   expect(logs[0]).toMatchObject({
     level: 40,
+    requestId: badId,
     method: 'POST',
     path: '/bad',
     status: 400,
@@ -224,6 +237,7 @@ test('client and server errors log diagnostics once without query strings or rou
   })
   expect(logs[1]).toMatchObject({
     level: 50,
+    requestId: brokenId,
     method: 'GET',
     path: '/broken',
     status: 500,

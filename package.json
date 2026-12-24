@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/server/index.ts",
+    "./middleware": "./src/middleware/index.ts",
     "./config": "./src/server/config/index.ts"
   },
   "imports": {

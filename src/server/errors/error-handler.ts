@@ -4,9 +4,9 @@ import type { ZodError, ZodType } from 'zod'
 import { STATUS_CODES } from 'node:http'
 import { HTTPException } from 'hono/http-exception'
 
+import type { FineRequestVariables } from 'seemsfine/middleware'
 import { config } from 'seemsfine/config'
 
-import { logger } from '../services.ts'
 import { BadRequestError, ConnectionError, FineError, InputValidationError } from './errors.ts'
 
 const bodyHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'etag', 'transfer-encoding'])
@@ -20,12 +20,14 @@ export function handleNotFound(c: Context) {
 }
 
 /** Log the original exception and keep server diagnostics out of the response. */
-export function handleError(error: Error, c: Context) {
+export function handleError(error: Error, c: Context<{ Variables: FineRequestVariables }>) {
   // Hono carries headers from a response created with this context into the replacement JSON.
   for (const name of bodyHeaders) c.header(name, undefined)
 
+  const { logger, elapsedMs } = c.var
+
   if (error instanceof ConnectionError) {
-    const fields = { path: c.req.path, method: c.req.method, err: error, status: 503 }
+    const fields = { elapsedMs: elapsedMs(), err: error, status: 503 }
 
     if (config.datastoreConnectionErrorAction === 'exit') {
       logger.fatal(fields, 'Datastore connection failed')
@@ -43,7 +45,7 @@ export function handleError(error: Error, c: Context) {
   const status = (
     Number.isInteger(declared) && declared >= 400 && declared <= 599 ? declared : 500
   ) as ContentfulStatusCode
-  const fields = { path: c.req.path, method: c.req.method, err: error, status }
+  const fields = { elapsedMs: elapsedMs(), err: error, status }
 
   const client = status < 500
   const title = (client && error.message) || STATUS_CODES[status] || 'HTTP Error'
