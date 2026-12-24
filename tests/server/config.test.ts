@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 
+import { ConfigurationError } from 'seemsfine'
 import { parseConfig } from 'seemsfine/config'
 
 test('deployment defaults to Solo', () => {
@@ -7,6 +8,7 @@ test('deployment defaults to Solo', () => {
 })
 
 test('unsupported deployment modes fail at startup', () => {
+  expect(() => parseConfig({ FINE_DEPLOYMENT_MODE: 'MULTI' })).toThrow(ConfigurationError)
   expect(() => parseConfig({ FINE_DEPLOYMENT_MODE: 'MULTI' })).toThrow('FINE_DEPLOYMENT_MODE')
 })
 
@@ -50,19 +52,21 @@ test.each([
   expect(() => parseConfig({ [key]: value })).toThrow(key)
 })
 
-test.each(['FINE_SERVER_LOG_LIBRARY', 'FINE_SERVER_LOG_FORMAT', 'FINE_SERVER_LOG_LEVEL'])(
-  'invalid %s prevents application startup',
-  (key) => {
-    const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', "import 'seemsfine'"], {
-      env: { FINE_SERVER_SILENT_STARTUP: 'false', [key]: 'invalid' },
-    })
+test.each([
+  'FINE_DATASTORE_CONNECTION_ERROR_ACTION',
+  'FINE_SERVER_LOG_LIBRARY',
+  'FINE_SERVER_LOG_FORMAT',
+  'FINE_SERVER_LOG_LEVEL',
+])('invalid %s prevents application startup', (key) => {
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', "import 'seemsfine'"], {
+    env: { FINE_SERVER_SILENT_STARTUP: 'false', [key]: 'invalid' },
+  })
 
-    expect(result.exitCode).not.toBe(0)
-    expect(result.stderr.toString()).toContain(`Invalid configuration: ${key}`)
-    expect(result.stderr.toString()).not.toContain('Environment Variable')
-    expect(result.stdout.toString()).toBe('')
-  },
-)
+  expect(result.exitCode).not.toBe(0)
+  expect(result.stderr.toString()).toContain(`Invalid configuration: ${key}`)
+  expect(result.stderr.toString()).not.toContain('Environment Variable')
+  expect(result.stdout.toString()).toBe('')
+})
 
 test('the shared config reports validated settings once across both exports, even with silent application logs', () => {
   const script = [
@@ -109,4 +113,9 @@ test('the startup report wraps long IPv6 addresses within 80 columns', () => {
     `${'FINE_SERVER_LISTEN_IP'.padEnd(39)} 2001:0db8:1234:5678:90ab:cdef:12 environ\n${' '.repeat(40)}34:5678\n`,
   )
   expect(table.split('\n').every((line) => Bun.stringWidth(line) <= 80)).toBe(true)
+})
+
+test('datastore connection failures respond by default and can opt into exit', () => {
+  expect(parseConfig({}).datastoreConnectionErrorAction).toBe('respond')
+  expect(parseConfig({ FINE_DATASTORE_CONNECTION_ERROR_ACTION: 'exit' }).datastoreConnectionErrorAction).toBe('exit')
 })

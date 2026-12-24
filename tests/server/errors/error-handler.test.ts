@@ -1,0 +1,274 @@
+import { expect, test } from 'bun:test'
+import { basicAuth } from 'hono/basic-auth'
+import { HTTPException } from 'hono/http-exception'
+import { z } from 'zod'
+
+import {
+  ConfigurationError,
+  ConstraintViolationError,
+  FineServer,
+  InputValidationError,
+  OutputValidationError,
+  PreconditionFailedError,
+  QueryError,
+  RecordNotFoundError,
+  UniqueViolationError,
+} from 'seemsfine'
+
+import example from '../../../examples/02-error-handling.ts'
+
+test('missing routes identify the method and path without the query', async () => {
+  const response = await new FineServer().request('/missing?private=value', { method: 'PATCH' })
+
+  expect(response.status).toBe(404)
+  expect(await response.json()).toEqual({
+    errors: [{ status: 404, title: 'Not Found', detail: 'PATCH /missing not found' }],
+  })
+})
+
+/** Trigger an exception through Hono's normal request dispatch. */
+function requestFailure(error: Error) {
+  const app = new FineServer()
+
+  app.get('/example', () => {
+    throw error
+  })
+
+  return app.request('/example')
+}
+
+const invalidOutput = z.string().safeParse(42)
+
+if (invalidOutput.success) throw new Error('Expected schema validation to fail')
+
+test.each([
+  new Error('secret', { cause: new Error('private cause') }),
+  new SyntaxError('private template'),
+  invalidOutput.error,
+  new ConfigurationError(500, 'private config', 'secret'),
+  new OutputValidationError(),
+  new QueryError(500, 'private SQL', { password: 'secret' }),
+  new HTTPException(500, { message: 'private message' }),
+])('case %# keeps server diagnostics private', async (error) => {
+  const response = await requestFailure(error)
+
+  expect(response.status).toBe(500)
+  expect(await response.json()).toEqual({
+    errors: [{ status: 500, title: 'Internal Server Error', detail: 'An unexpected error occurred' }],
+  })
+})
+
+test.each([
+  [new InputValidationError(400, 'invalid input', { field: 'name' }), 400, 'invalid input', { field: 'name' }],
+  [new PreconditionFailedError(), 412, 'precondition failed', undefined],
+  [new RecordNotFoundError(), 404, 'record not found', undefined],
+  [new UniqueViolationError(), 409, 'uniqueness violation', undefined],
+  [new ConstraintViolationError(), 400, 'database constraint violation', undefined],
+] as const)('case %# returns the declared client error', async (error, status, title, detail) => {
+  const response = await requestFailure(error)
+
+  expect(response.status).toBe(status)
+  expect(await response.json()).toEqual({ errors: [{ status, title, ...(detail && { detail }) }] })
+})
+
+test('server errors keep their HTTP status but replace private messages', async () => {
+  const response = await requestFailure(new QueryError(502, 'private SQL'))
+
+  expect(response.status).toBe(502)
+  expect(await response.json()).toEqual({
+    errors: [{ status: 502, title: 'Bad Gateway', detail: 'An unexpected error occurred' }],
+  })
+})
+
+test.each(['diagnostic note', { note: 'diagnostic note' }])('HTTP exceptions keep %p in diagnostics', async (cause) => {
+  const res = new Response('original body', {
+    headers: { 'www-authenticate': 'Bearer', 'content-length': '13', 'content-type': 'text/plain' },
+  })
+  const response = await requestFailure(new HTTPException(401, { message: 'Sign in required', cause, res }))
+
+  expect(response.status).toBe(401)
+  expect(response.headers.get('www-authenticate')).toBe('Bearer')
+  expect(response.headers.get('content-type')).toContain('application/json')
+  expect(response.headers.get('content-length')).not.toBe('13')
+  expect(await response.json()).toEqual({
+    errors: [{ status: 401, title: 'Sign in required', detail: 'The request could not be completed' }],
+  })
+})
+
+test('an exception built on the request context replaces body headers and keeps one challenge', async () => {
+  const app = new FineServer()
+
+  app.get('/protected', (c) => {
+    c.header('content-encoding', 'gzip')
+    c.header('content-length', '3')
+    c.header('etag', 'old')
+    const res = c.text('bad', 401, { 'www-authenticate': 'Bearer' })
+
+    throw new HTTPException(401, { res })
+  })
+
+  const response = await app.request('/protected')
+
+  expect(response.status).toBe(401)
+  expect(response.headers.has('content-encoding')).toBe(false)
+  expect(response.headers.get('content-length')).not.toBe('3')
+  expect(response.headers.has('etag')).toBe(false)
+  expect(response.headers.get('www-authenticate')).toBe('Bearer')
+  expect(response.headers.get('content-type')).toContain('application/json')
+})
+
+test('a Basic Auth challenge has a public status title when the exception has no message', async () => {
+  const app = new FineServer()
+
+  app.get(
+    '/protected',
+    basicAuth({
+      realm: 'Members',
+      // Deny every credential so the route always challenges the caller.
+      verifyUser: () => false,
+    }),
+    (c) => c.text('Members only'),
+  )
+
+  const response = await app.request('/protected')
+
+  expect(response.status).toBe(401)
+  expect(response.headers.get('www-authenticate')).toBe('Basic realm="Members"')
+  expect(await response.json()).toEqual({
+    errors: [{ status: 401, title: 'Unauthorized', detail: 'The request could not be completed' }],
+  })
+})
+
+test('an HTTP server failure keeps Retry-After and hides the original body', async () => {
+  const res = new Response('private', { headers: { 'retry-after': '10', etag: 'old' } })
+  const response = await requestFailure(new HTTPException(503, { res, message: 'secret' }))
+
+  expect(response.status).toBe(503)
+  expect(response.headers.get('retry-after')).toBe('10')
+  expect(response.headers.has('etag')).toBe(false)
+  expect(await response.json()).toEqual({
+    errors: [{ status: 503, title: 'Service Unavailable', detail: 'An unexpected error occurred' }],
+  })
+})
+
+test.each(['respond', 'exit'])('a request-time connection failure follows the %s policy', (action) => {
+  const script = `
+    import { ConnectionError, FineServer } from 'seemsfine'
+    const app = new FineServer()
+    app.get('/db', () => { throw new ConnectionError(500, 'private database name') })
+    app.get('/health', c => c.text('healthy'))
+    const failed = await app.request('/db?private=value')
+    const health = await app.request('/health')
+    console.log(JSON.stringify({ status: failed.status, body: await failed.json(), health: await health.text() }))
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_DATASTORE_CONNECTION_ERROR_ACTION: action, FINE_SERVER_LOG_LIBRARY: 'pino' },
+  })
+  const lines = result.stdout
+    .toString()
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+
+  expect(result.stderr.toString()).toBe('')
+  expect(lines[0]).toMatchObject({
+    level: action === 'exit' ? 60 : 50,
+    path: '/db',
+    method: 'GET',
+    status: 503,
+    err: { type: 'ConnectionError', message: 'private database name' },
+  })
+
+  if (action === 'exit') {
+    expect(result.exitCode).toBe(1)
+    expect(lines).toHaveLength(1)
+  } else {
+    expect(result.exitCode).toBe(0)
+    expect(lines[1]).toEqual({
+      status: 503,
+      body: {
+        errors: [{ status: 503, title: 'Service Unavailable', detail: 'The service is temporarily unavailable' }],
+      },
+      health: 'healthy',
+    })
+  }
+})
+
+test('client and server errors log diagnostics once without query strings or routine 404s', () => {
+  const script = `
+    import { FineServer, BadRequestError } from 'seemsfine'
+    const app = new FineServer()
+    app.post('/bad', () => { throw new BadRequestError() })
+    app.get('/broken', () => { throw new Error('private details') })
+    await app.request('/bad?secret=hidden', { method: 'POST' })
+    await app.request('/broken')
+    await app.request('/missing')
+  `
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
+    env: { FINE_SERVER_LOG_LIBRARY: 'pino' },
+  })
+  const logs = result.stdout
+    .toString()
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+
+  expect(result.exitCode).toBe(0)
+  expect(logs).toHaveLength(2)
+  expect(logs[0]).toMatchObject({
+    level: 40,
+    method: 'POST',
+    path: '/bad',
+    status: 400,
+    err: { type: 'BadRequestError' },
+  })
+  expect(logs[1]).toMatchObject({
+    level: 50,
+    method: 'GET',
+    path: '/broken',
+    status: 500,
+    err: { message: 'private details' },
+  })
+})
+
+test('applications can replace both default handlers', async () => {
+  const app = new FineServer({ strict: false })
+
+  app.get('/broken', () => {
+    throw new Error()
+  })
+  app.onError((_error, c) => c.text('custom error', 500))
+  app.notFound((c) => c.text('custom missing', 404))
+
+  expect(await (await app.request('/broken/')).text()).toBe('custom error')
+  expect(await (await app.request('/missing')).text()).toBe('custom missing')
+})
+
+test('the example accepts valid JSON and returns parsed data', async () => {
+  const response = await example.request('/users', { method: 'POST', body: '{"name":"  Ada  "}' })
+
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ name: 'Ada' })
+})
+
+test('the example reports malformed JSON without exposing the input', async () => {
+  const response = await example.request('/users', { method: 'POST', body: 'secret' })
+
+  expect(response.status).toBe(400)
+  expect(await response.json()).toEqual({
+    errors: [{ status: 400, title: 'bad request', detail: 'Malformed JSON request body' }],
+  })
+})
+
+test('the example reports each input issue and each unknown key without exposing values', async () => {
+  const response = await example.request('/users', { method: 'POST', body: '{"name":42,"id":"secret","age":10}' })
+
+  expect(response.status).toBe(422)
+  expect(await response.json()).toEqual({
+    errors: [
+      { status: 422, title: 'validation error', detail: { path: ['name'], code: 'invalid_type' } },
+      { status: 422, title: 'validation error', detail: { path: ['id'], code: 'unrecognized_keys' } },
+      { status: 422, title: 'validation error', detail: { path: ['age'], code: 'unrecognized_keys' } },
+    ],
+  })
+})

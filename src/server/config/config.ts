@@ -1,6 +1,7 @@
 import type { output } from 'zod'
 import { writeSync } from 'node:fs'
 
+import { ConfigurationError } from '../errors/errors.ts'
 import { deploymentVariables } from './configs/deployment.ts'
 import { serverVariables } from './configs/server.ts'
 
@@ -38,7 +39,7 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
   const entries = Object.entries(variables).map(([variable, { name, schema }]) => {
     const parsed = schema.safeParse(env[variable]?.trim() || undefined)
 
-    if (!parsed.success) throw new Error(`Invalid configuration: ${variable}`)
+    if (!parsed.success) throw new ConfigurationError(500, `Invalid configuration: ${variable}`)
 
     return [name, parsed.data] as const
   })
@@ -51,7 +52,7 @@ export const config = Object.freeze(parseConfig(process.env))
 if (!config.serverSilentStartup) {
   const rows = Object.entries(variables).map(([variable, { name }]) => {
     if (variable.length > variableWidth) {
-      throw new Error(`Configuration variable name exceeds ${variableWidth} characters: ${variable}`)
+      throw new ConfigurationError(500, `Configuration variable name exceeds ${variableWidth} characters: ${variable}`)
     }
 
     const source = process.env[variable]?.trim() ? 'environ' : 'default'
