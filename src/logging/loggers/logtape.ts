@@ -1,42 +1,48 @@
-import type { LogLevel } from '@logtape/logtape'
+import type { LogLevel, Sink } from '@logtape/logtape'
 import { getAnsiColorFormatter, getConsoleSink, getJsonLinesFormatter, withFilter } from '@logtape/logtape'
 import { config } from 'seemsfine/config'
 
-import type { LoggerBackend, LogMethod } from '../backend.ts'
+import type { Logger, LogMethod } from '../logger.ts'
 
-/** Format records locally to avoid replacing the application's global LogTape configuration. */
-export function createLogTapeLogger(instanceId: string): LoggerBackend {
-  const threshold = config.serverLogLevel === 'warn' ? 'warning' : config.serverLogLevel
-  const pretty = config.serverLogFormat === 'pretty'
-  const output = getConsoleSink({
-    formatter: pretty ? getAnsiColorFormatter({ level: 'FULL' }) : getJsonLinesFormatter(),
-    levelMap: { trace: 'debug', debug: 'debug', info: 'info', warning: 'info', error: 'info', fatal: 'info' },
-  })
-  const sink = withFilter(output, threshold === 'silent' ? null : threshold)
+export class LogTapeLogger implements Logger {
+  readonly #instanceId: string
+  readonly #pretty = config.serverLogFormat === 'pretty'
+  readonly #sink: Sink
+
+  readonly trace = this.#method('trace')
+  readonly debug = this.#method('debug')
+  readonly info = this.#method('info')
+  readonly warn = this.#method('warning')
+  readonly error = this.#method('error')
+  readonly fatal = this.#method('fatal')
+
+  /** Format records locally to avoid replacing the application's global LogTape configuration. */
+  constructor(instanceId: string) {
+    this.#instanceId = instanceId
+    const threshold = config.serverLogLevel === 'warn' ? 'warning' : config.serverLogLevel
+    const output = getConsoleSink({
+      formatter: this.#pretty ? getAnsiColorFormatter({ level: 'FULL' }) : getJsonLinesFormatter(),
+      levelMap: { trace: 'debug', debug: 'debug', info: 'info', warning: 'info', error: 'info', fatal: 'info' },
+    })
+
+    this.#sink = withFilter(output, threshold === 'silent' ? null : threshold)
+  }
 
   /** Keep the message literal even when it contains LogTape template markers. */
-  function method(level: LogLevel): LogMethod {
+  #method(level: LogLevel): LogMethod {
     return (fields: string | Record<string, unknown>, message: string = '') => {
       const text = typeof fields === 'string' ? fields : message
+      const instanceId = this.#instanceId
       const properties = typeof fields === 'string' ? { instanceId } : { ...fields, instanceId }
 
-      sink({
+      this.#sink({
         category: ['seemsfine'],
         level,
         timestamp: Date.now(),
         rawMessage: text,
-        message: pretty ? [`${text} `, properties, ''] : [text],
+        message: this.#pretty ? [`${text} `, properties, ''] : [text],
         properties,
       })
     }
-  }
-
-  return {
-    trace: method('trace'),
-    debug: method('debug'),
-    info: method('info'),
-    warn: method('warning'),
-    error: method('error'),
-    fatal: method('fatal'),
   }
 }

@@ -8,7 +8,7 @@ import { config } from 'seemsfine/config'
 import { openDatastore } from 'seemsfine/datastores'
 import { domain, requestContext } from 'seemsfine/middleware'
 
-import type { LoggerBackend } from '../logging/backend.ts'
+import type { Logger } from '../logging/logger.ts'
 import { handleError, handleNotFound, serviceUnavailable } from './errors/error-handler.ts'
 import { ConfigurationError } from './errors/errors.ts'
 import { getLogger } from './services.ts'
@@ -21,7 +21,7 @@ type FineServerOptions<D extends FineDomain> = ConstructorParameters<typeof Hono
 }
 
 type ServerServices = {
-  logger: LoggerBackend
+  logger: Logger
   datastore: Datastore
   middleware: MiddlewareHandler
 }

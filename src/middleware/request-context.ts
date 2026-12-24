@@ -2,11 +2,11 @@ import type { Context, MiddlewareHandler } from 'hono'
 import type { RequestIdVariables } from 'hono/request-id'
 import { requestId } from 'hono/request-id'
 
-import type { LoggerBackend } from '../logging/backend.ts'
-import { requestLogger } from '../logging/request-logger.ts'
+import type { Logger } from '../logging/logger.ts'
+import { HttpLogger } from '../logging/http-logger.ts'
 
 export type FineRequestVariables = RequestIdVariables & {
-  logger: LoggerBackend
+  logger: Logger
 
   /** Return milliseconds since the request context was initialized. */
   elapsedMs: () => number
@@ -16,7 +16,7 @@ const resolveId = requestId()
 const initialized = new WeakSet<Context>()
 
 /** Give downstream handlers a request ID, a scoped logger and an elapsed timer. */
-export function requestContext(logger: LoggerBackend): MiddlewareHandler<{ Variables: FineRequestVariables }> {
+export function requestContext(logger: Logger): MiddlewareHandler<{ Variables: FineRequestVariables }> {
   return (c, next) => {
     // Hono's route() can run multiple servers' middleware on the same context.
     if (initialized.has(c)) return next()
@@ -26,7 +26,7 @@ export function requestContext(logger: LoggerBackend): MiddlewareHandler<{ Varia
       const start = performance.now()
 
       c.set('elapsedMs', () => performance.now() - start)
-      c.set('logger', requestLogger(logger, { requestId: id, method: c.req.method, path: c.req.path }))
+      c.set('logger', new HttpLogger(logger, { requestId: id, method: c.req.method, path: c.req.path }))
 
       initialized.add(c)
 

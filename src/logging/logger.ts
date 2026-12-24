@@ -1,46 +1,27 @@
-import { config } from 'seemsfine/config'
+export type LogMethod = {
+  /** Logs a message. */
+  (message: string): void
 
-import type { LoggerBackend } from './backend.ts'
-
-// Check only the peer itself so errors inside installed packages still reach the caller unchanged.
-function requirePeer(name: string) {
-  try {
-    import.meta.resolve(name)
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ERR_MODULE_NOT_FOUND') {
-      throw new Error(`Missing logging dependency ${name}. Install it with bun add ${name}`, { cause: error })
-    }
-
-    throw error
-  }
+  /** Logs a message with structured fields. */
+  (fields: Record<string, unknown>, message: string): void
 }
 
-/** Create the configured application logger with this process's instance ID. */
-export async function createLogger(): Promise<LoggerBackend> {
-  const instanceId = crypto.randomUUID()
+export interface Logger {
+  /** Logs at trace level. */
+  trace: LogMethod
 
-  switch (config.serverLogLibrary) {
-    case 'pino': {
-      requirePeer('pino')
-      if (config.serverLogFormat === 'pretty') requirePeer('pino-pretty')
+  /** Logs at debug level. */
+  debug: LogMethod
 
-      const { createPinoLogger } = await import('./loggers/pino.ts')
+  /** Logs at info level. */
+  info: LogMethod
 
-      return createPinoLogger(instanceId)
-    }
-    case 'logtape': {
-      requirePeer('@logtape/logtape')
+  /** Logs at warn level. */
+  warn: LogMethod
 
-      const { createLogTapeLogger } = await import('./loggers/logtape.ts')
+  /** Logs at error level. */
+  error: LogMethod
 
-      return createLogTapeLogger(instanceId)
-    }
-    case 'evlog': {
-      requirePeer('evlog')
-
-      const { createEvlogLogger } = await import('./loggers/evlog.ts')
-
-      return createEvlogLogger(instanceId)
-    }
-  }
+  /** Logs at fatal level. */
+  fatal: LogMethod
 }
