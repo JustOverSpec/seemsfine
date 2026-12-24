@@ -7,6 +7,8 @@ import { getConfig } from '#services'
 /** The lowercase hostname identifies the domain. Applications can add their own fields. */
 export type FineDomain = {
   readonly hostname: string
+  /** Multi resource routes require a stable tenant ID from the domain resolver. */
+  readonly tenantId?: string
 }
 
 /** Find a domain by its lowercase hostname, or return undefined if it is unregistered. */

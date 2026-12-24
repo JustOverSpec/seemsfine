@@ -1,0 +1,182 @@
+import { expect, onTestFinished, test } from 'bun:test'
+import { z } from 'zod'
+
+import type { ResourceOptions } from '#server'
+import { SqliteDatastore } from '#datastores'
+import { FineServer } from '#server'
+import { Order } from '../../examples/06-data-models.ts'
+
+/** Open a fresh orders collection with the supplied HTTP policy. */
+async function serve(options?: ResourceOptions) {
+  const datastore = new SqliteDatastore(':memory:')
+  const app = new FineServer({ datastore })
+
+  onTestFinished(async () => {
+    await app.close()
+    await datastore.close()
+  })
+  const orders = app.resource('orders', Order, options)
+
+  await app.open()
+
+  return { app, orders }
+}
+
+test.each([{}, { authorize: async () => false }, { authorize: () => 'yes' as never }])(
+  'every action requires explicit permission before examining the request',
+  async (options) => {
+    const { app } = await serve(options)
+
+    for (const [method, path] of [
+      ['POST', '/orders'],
+      ['GET', '/orders?page[size]=x'],
+      ['GET', '/orders/missing'],
+      ['PATCH', '/orders/missing'],
+      ['DELETE', '/orders/missing'],
+    ] as const) {
+      const response = await app.request(path, { method, body: method === 'GET' ? undefined : '{' })
+
+      expect(response.status).toBe(403)
+    }
+  },
+)
+
+const order = { name: 'First order', reference: '  A123 ', total: 5 }
+
+test('an authorized POST persists parsed data for programmatic use', async () => {
+  const { app, orders } = await serve({
+    authorize: async (c, action) => action === 'create' && c.req.path === '/orders',
+  })
+  const response = await app.request('/orders', { method: 'POST', body: JSON.stringify(order) })
+
+  expect(response.status).toBe(201)
+  const { data } = z.object({ data: Order }).parse(await response.json())
+
+  expect(data).toMatchObject({ ...order, reference: 'A123', quantity: 1 })
+  expect(await orders.get(data.id)).toEqual(data)
+})
+
+test('GET reads a programmatically created order by ID and hides missing records', async () => {
+  const { app, orders } = await serve({ authorize: (_, action) => action === 'read' })
+  const created = await orders.create(order)
+  const response = await app.request(`/orders/${created.id}`)
+
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ data: created })
+  expect((await app.request('/orders/missing')).status).toBe(404)
+})
+
+test('DELETE returns an empty 204 once, then 404', async () => {
+  const { app, orders } = await serve({ authorize: (_, action) => action === 'delete' })
+  const { id } = await orders.create(order)
+  const path = `/orders/${id}`
+  const deleted = await app.request(path, { method: 'DELETE' })
+
+  expect(deleted.status).toBe(204)
+  expect(await deleted.text()).toBe('')
+  expect((await app.request(path, { method: 'DELETE' })).status).toBe(404)
+})
+
+test('PATCH validates and persists a partial update', async () => {
+  const { app, orders } = await serve({ authorize: (_, action) => action === 'update' })
+  const created = await orders.create(order)
+  const response = await app.request(`/orders/${created.id}`, { method: 'PATCH', body: '{"quantity":3}' })
+
+  expect(response.status).toBe(200)
+  const updated = await orders.get(created.id)
+
+  expect(updated).toEqual({ ...created, quantity: 3, updatedAt: expect.any(String) })
+  expect(await response.json()).toEqual({ data: updated })
+})
+
+test('list links preserve typed filters, descending sort and page size across requests', async () => {
+  const { app, orders } = await serve({ authorize: (_, action) => action === 'list' })
+  const first = await orders.create(order)
+  const second = await orders.create({ ...order, reference: 'B123', total: 10 })
+
+  await orders.create({ ...order, reference: 'C123', total: 20, quantity: 2 })
+  const response = await app.request('/orders?filter[quantity]=1&sort=-total&page[size]=1')
+
+  expect(response.status).toBe(200)
+  const page = z
+    .object({
+      data: z.array(Order),
+      links: z.object({
+        next: z.string(),
+        prev: z.null(),
+      }),
+      meta: z.unknown(),
+    })
+    .parse(await response.json())
+
+  expect(page.data).toEqual([second])
+  expect(page.meta).toEqual({
+    pagination: { page: { number: 1, size: 1 }, totalItems: 2, totalPages: 2, hasNextPage: true, hasPrevPage: false },
+  })
+  expect(await (await app.request(page.links.next)).json()).toMatchObject({
+    data: [first],
+    links: { next: null, prev: expect.any(String) },
+  })
+})
+
+test('list validates reserved query parameters and page boundaries', async () => {
+  const { app } = await serve({ authorize: () => true })
+
+  for (const query of [
+    'page[number]=0',
+    'page[size]=0',
+    'page[size]=1.0',
+    'page[size]=101',
+    'page[number]=9007199254740992',
+    'page[limit]=2',
+    'filter[tenantId]=hidden',
+    'filter[total]=5x',
+    'sort=total,-total',
+    'sort=missing',
+    'sort=total&sort=name',
+  ]) {
+    expect((await app.request(`/orders?${query}`)).status, query).toBe(422)
+  }
+
+  for (const size of [1, 2, 99, 100]) {
+    expect((await app.request(`/orders?page[size]=${size}`)).status).toBe(200)
+  }
+  const response = await app.request('/orders?page[number]=9007199254740991&page[size]=100')
+
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ data: [], links: { next: null, prev: null } })
+})
+
+test('bad JSON, invalid fields and conflicts leave the original order unchanged', async () => {
+  const { app, orders } = await serve({ authorize: () => true })
+  const created = await orders.create(order)
+
+  for (const [method, path] of [
+    ['POST', '/orders'],
+    ['PATCH', `/orders/${created.id}`],
+  ] as const) {
+    expect((await app.request(path, { method, body: '{' })).status).toBe(400)
+
+    for (const invalid of [{ total: 0 }, { tenantId: 'other' }, { id: created.id }, { extra: true }]) {
+      const body = JSON.stringify({ ...order, ...invalid })
+
+      expect((await app.request(path, { method, body })).status).toBe(422)
+    }
+  }
+  const duplicate = await app.request('/orders', { method: 'POST', body: JSON.stringify(order) })
+
+  expect(duplicate.status).toBe(409)
+  expect(await orders.get(created.id)).toEqual(created)
+})
+
+test('IDs that cannot exist in the datastore are treated as missing', async () => {
+  const { app } = await serve({ authorize: () => true })
+
+  for (const id of ['%20', 'order%00id']) {
+    for (const method of ['GET', 'PATCH', 'DELETE']) {
+      const body = method === 'PATCH' ? '{"quantity":2}' : undefined
+
+      expect((await app.request(`/orders/${id}`, { method, body })).status).toBe(404)
+    }
+  }
+})

@@ -1,4 +1,6 @@
 export type { FineDomain, FineDomainResolver } from '#middleware'
+export type { ResourceAction, ResourceOptions } from './application-resource.ts'
+export type { FineResource, ResourceModel } from './resource.ts'
 export { config, FineConfig } from './config/index.ts'
 export * from './errors/index.ts'
 export { FineServer } from './server.ts'
