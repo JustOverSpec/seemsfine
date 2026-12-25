@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1254 1254" role="img">
   <title>SeemsFine</title>
-  <g fill="#366afd">
+  <g fill="#568bff">
     <path id="brace" d="M522.5 283.5q5 0 5 5V346q0 5-5 5H500c-30 0-47.5 19.5-47.5 50v64
       c0 41-19.5 76-53.5 94q-2 1 0 2c34 18 53.5 50 53.5 90v59c0 31 17.5 50.5 47.5 50.5h22.5q5 0 5 5V824q0 5-5 5H476
       c-60 0-103.5-46-103.5-108v-69c0-34-18.5-56-50-58q-4.5-.3-4.5-5v-61q0-4.5 4.5-5c32-2 50-23 50-58v-74
@@ -8,7 +8,7 @@
     <use xlink:href="#brace" transform="translate(1254 0) scale(-1 1)"/>
     <rect id="eye" x="527.5" y="459.5" width="48.5" height="97" rx="24.25"/>
     <use xlink:href="#eye" x="150.5"/>
-    <path d="M565.5 641.5C600 670.5 654 670.5 688.5 641.5" fill="none" stroke="#366afd" stroke-width="24" stroke-linecap="round"/>
+    <path d="M565.5 641.5C600 670.5 654 670.5 688.5 641.5" fill="none" stroke="#568bff" stroke-width="24" stroke-linecap="round"/>
   </g>
   <g fill="#f5f6fb" transform="translate(628 890) scale(1.12) translate(-628 -890)">
     <path d="M359 926.5 335 929c-1-7-6-10.5-13-10.5-6.5 0-10.5 3-10.5 8 0 6 5 7.5 19 11.5
