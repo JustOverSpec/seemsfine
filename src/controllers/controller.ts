@@ -3,12 +3,12 @@ import { z } from 'zod'
 
 import type { DatastoreScope, GenericOperations } from '#datastores'
 import type { Domain, RequestContext } from '#middleware'
-import type { QueryParams } from '#models'
+import type { QueryInput } from '#models'
 import type { Collection, ResourceModel } from '#server'
 import { DatastoreRecord } from '#datastores'
 import { ConstraintViolationError, InputValidationError, OutputValidationError, RecordNotFoundError } from '#errors'
 import { getConfig } from '#services'
-import { listPage } from '#web'
+import { listPage, resolveListQuery } from '#web'
 
 // Allow plain and generic overrides without requiring every server to supply a specific domain.
 type ControllerContext<D extends Domain> = RequestContext | RequestContext<D>
@@ -141,9 +141,13 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     return this.#fields(await this.#stored(c, this.#operations(c), id))
   }
 
-  /** Return the requested records and their total before pagination. */
-  async list<D extends Domain>(c: ControllerContext<D>, query: QueryParams) {
+  /**
+   * Default missing list options and infer temporal formats from the collection.
+   * Overrides receive resolved options from registered routes and the caller's input on direct calls.
+   */
+  async list<D extends Domain>(c: ControllerContext<D>, input: QueryInput = {}) {
     const operations = this.#operations(c)
+    const query = resolveListQuery(input, this.collection.comparableFields)
     const parent = await this.#parent(c, operations)
     const page = listPage(query)
 

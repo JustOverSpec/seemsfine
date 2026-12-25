@@ -151,6 +151,28 @@ SQLite enforces each rule per tenant. A cancellation frees the start time. Appoi
 
 Both forms accept `name`, `caseSensitive` and `where`. Use `unique: true` for the defaults. String keys are case-sensitive unless you opt into ASCII case folding. Every condition in `where` must match exactly, including type and case. Missing or null key fields are exempt. A conflict returns HTTP 409 with the rule name or, by default, the field names.
 
+### List bookings from a custom route
+
+In a Hono handler, pass the request context `c` to the controller. This example uses the `Booking` schema above to find a stylist's booked appointments before 8 January 2030 (UTC).
+
+```ts
+const { records, total } = await bookings.controller.list(c, {
+  filters: [
+    { field: 'stylistId', value: stylistId },
+    { field: 'status', value: 'booked' },
+    { field: 'startsAt', operator: 'lt', value: '2030-01-08T00:00:00Z' },
+  ],
+})
+```
+
+The controller infers the datetime format from `startsAt`. Omit `operator` for equality or write `operator: 'eq'`.
+
+`list(c)` returns page 1 with up to 20 records and no explicit sort. Set just the page size with `{ page: { size: 50 } }`. `total` counts all matches across pages.
+
+If you override `list`, registered GET routes pass a resolved query, while direct calls pass options as supplied, so forward them to `super.list(c, input)` to apply defaults.
+
+Direct controller calls skip the registered route's authorization and output validation. Your handler must authorize the request and return only permitted fields.
+
 ### What goes over the wire?
 
 SeemsFine borrows `data`, `errors`, sorting and pagination links from JSON:API. To show booked appointments on the salon calendar for 7 January 2030 (UTC), include midnight on the 7th and exclude midnight on the 8th.

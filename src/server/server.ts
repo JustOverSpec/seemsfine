@@ -6,7 +6,6 @@ import { z } from 'zod'
 
 import type { Datastore, Relationship } from '#datastores'
 import type { Domain, DomainResolver, RequestContext, ServerEnv } from '#middleware'
-import type { ComparableFields } from '#web'
 import type { Logger } from '../logging/logger.ts'
 import type { Collection } from './collection.ts'
 import { Controller } from '#controllers'
@@ -16,7 +15,6 @@ import { ConfigurationError } from '#errors'
 import { domain, requestContext } from '#middleware'
 import { getConfig, getDatastore, getLogger } from '#services'
 import {
-  comparableFields,
   handleError,
   handleNotFound,
   listResponse,
@@ -86,8 +84,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
   /** Mount the collection's routes and retain its identity for relationship checks at startup. */
   register(collection: Collection, { authorize }: RegistrationOptions<D> = {}): void {
     if (this.#opening || this.#closing) throw new Error('Register collections before calling app.open()')
-    let comparable: ComparableFields | undefined
-    const { name, schema, path, controller } = collection
+    const { name, path, controller } = collection
     const item = `${path}/:id` as const
 
     if (this.#collections.has(name)) throw new TypeError(`Collection ${name} is already registered`)
@@ -128,8 +125,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       await authorized(c, 'list')
       const url = new URL(c.req.url)
 
-      comparable ??= comparableFields(schema, collection.queryFields)
-      const query = readListQuery(url.searchParams, comparable)
+      const query = readListQuery(url.searchParams, collection.comparableFields)
       const fields = readFieldset(url.searchParams, collection.outputValidator)
       const includes = readIncludes(url.searchParams, collection.inclusions)
       const result = await controller.list(c, query)

@@ -2,7 +2,9 @@ import { z } from 'zod'
 
 import type { Relationship } from '#datastores'
 import type { Resource } from '#models'
+import type { ComparableFields } from '#web'
 import { Controller } from '#controllers'
+import { comparableFields } from '#web'
 
 export type ResourceModel = typeof Resource
 
@@ -65,6 +67,14 @@ export class Collection<M extends ResourceModel = ResourceModel> {
   readonly outputValidator: z.ZodObject
   readonly queryFields: ReadonlySet<string>
   readonly #overrides: { create?: z.ZodObject; update?: z.ZodObject }
+  #comparableFields?: ComparableFields
+
+  /** Resolve lazy field schemas once, when a route or controller first lists this collection. */
+  get comparableFields() {
+    this.#comparableFields ??= comparableFields(this.schema, this.queryFields)
+
+    return this.#comparableFields
+  }
 
   /** Resolve targets by identity after registration and describe the stored UUID fields to the datastore. */
   async relationships(collections: ReadonlyMap<string, Collection>): Promise<Relationship[]> {

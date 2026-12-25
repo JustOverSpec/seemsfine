@@ -1,15 +1,15 @@
 import { z } from 'zod'
 
-import type { ListSort, QueryParams } from '#models'
+import type { ListSort, QueryInput } from '#models'
 import { InputValidationError } from '#errors'
-import { ListFilter, PaginationParams } from '#models'
+import { ListFilter, PaginationParams, QueryParams } from '#models'
 
 type JsonSchema = z.core.JSONSchema.BaseSchema
 
 /** The stored type of each field a list can filter and sort by. A Map is safe to search for a name like `__proto__`. */
 type FieldType = 'string' | 'number' | 'boolean' | NonNullable<ListFilter['format']>
 
-export type ComparableFields = Map<string, FieldType>
+export type ComparableFields = ReadonlyMap<string, FieldType>
 
 const jsonNumber = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/
 
@@ -37,8 +37,8 @@ function isPlainName(field: string) {
  * Finds the fields a list can filter and sort by: those stored as only text, only numbers or only booleans, or null.
  * This reads every schema a field refers to, so call it once they all exist: Zod remembers a `z.lazy` that failed.
  */
-export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<string>) {
-  const fields: ComparableFields = new Map()
+export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<string>): ComparableFields {
+  const fields = new Map<string, FieldType>()
 
   // Without the app's metadata, which can replace a type, or move it into a definition when it gives an ID.
   const options = { io: 'output', unrepresentable: 'any', metadata: z.registry<z.core.GlobalMeta>() } as const
@@ -129,21 +129,51 @@ export function readFieldset(query: URLSearchParams, output: z.ZodObject, name =
   return fields
 }
 
-/** Reads the fields to sort by. Naming each only once also keeps the number of terms within what SQLite accepts. */
-function sortTerms(text: string, fields: ComparableFields): ListSort[] {
+/** Infer temporal formats before validating comparison operators and applying pagination defaults. */
+export function resolveListQuery(input: QueryInput, fields: ComparableFields): QueryParams {
+  if (Array.isArray(input?.filters)) {
+    const filters = input.filters.map((filter) => {
+      const type = fields.get(filter?.field)
+      const format = isTemporal(type) ? type : undefined
+
+      if (
+        !type ||
+        typeof filter.value !== (format ? 'string' : type) ||
+        (filter.format !== undefined && filter.format !== format)
+      )
+        throw new InputValidationError(422, 'invalid filter')
+
+      return format ? { ...filter, format } : filter
+    })
+
+    input = { ...input, filters }
+  }
+  const result = QueryParams.safeParse(input)
+
+  if (!result.success) throw new InputValidationError(422, 'invalid list query')
   const seen = new Set<string>()
 
-  return text.split(',').map((term) => {
-    const descending = term.startsWith('-')
-    const field = descending ? term.slice(1) : term
+  for (const { field, operator = 'eq' } of result.data.filters) {
+    const key = `${operator}:${field}`
 
+    if (seen.has(key)) throw new InputValidationError(422, 'repeated filter', field)
+    seen.add(key)
+  }
+  validateSort(result.data.sort, fields)
+
+  return result.data
+}
+
+/** Naming each field only once keeps the number of terms within what SQLite accepts. */
+function validateSort(sort: ListSort[], fields: ComparableFields) {
+  const seen = new Set<string>()
+
+  for (const { field } of sort) {
     if (!fields.has(field) || seen.has(field)) {
       throw new InputValidationError(422, 'sort must list supported fields, each only once', 'sort')
     }
     seen.add(field)
-
-    return { field, descending }
-  })
+  }
 }
 
 /**
@@ -166,7 +196,8 @@ export function readListQuery(query: URLSearchParams, fields: ComparableFields):
     if (name === 'page[number]' || name === 'page[size]') continue
 
     if (name === 'sort') {
-      sort = sortTerms(text, fields)
+      sort = text.split(',').map((term) => ({ field: term.replace(/^-/, ''), descending: term.startsWith('-') }))
+      validateSort(sort, fields)
       continue
     }
 

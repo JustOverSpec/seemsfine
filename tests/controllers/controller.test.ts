@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, expectTypeOf, test } from 'bun:test'
 import { z } from 'zod'
 
 import type { Domain, RequestContext } from 'seemsfine'
+import type { QueryInput, QueryParams } from 'seemsfine/models'
 import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
 import { SqliteDatastore } from 'seemsfine/datastores'
@@ -432,4 +433,145 @@ test('an async refinement cannot add patch fields after input validation', async
   const response = await app.request(`/orders/${created.id}`, { method: 'PATCH', body: '{"quantity":2}' })
 
   expect(await response.json()).toMatchObject({ data: { name: 'First order!', quantity: 2 } })
+})
+
+test('controller lists default to the first 20 records and accept partial pages and sorting', async () => {
+  const orders = new Collection({ name: 'orders', schema: NamedResource })
+
+  app.register(orders, allow)
+  app.get('/summary', async (c) => {
+    const { records, total } = await orders.controller.list(c)
+    const second = await orders.controller.list(c, { page: { number: 2 } })
+    const firstTwo = await orders.controller.list(c, { page: { size: 2 } })
+    const sorted = await orders.controller.list(c, { sort: [{ field: 'name', descending: true }] })
+
+    return c.json({
+      total,
+      count: records.length,
+      second: second.records.map((item) => item.name),
+      firstTwo: firstTwo.records.map((item) => item.name),
+      highest: sorted.records[0]?.name,
+    })
+  })
+  await app.open()
+
+  for (let i = 10; i <= 30; i++) {
+    expect((await write('/orders', { name: String(i) })).status).toBe(201)
+  }
+
+  const result = await app.request('/summary')
+
+  expect(result.status).toBe(200)
+  expect(await result.json()).toEqual({ total: 21, count: 20, second: ['30'], firstTwo: ['10', '11'], highest: '30' })
+})
+
+test('controller lists infer temporal formats without changing the supplied filters', async () => {
+  const schema = NamedResource.extend({
+    date: z.iso.date(),
+    time: z.iso.time(),
+    startsAt: z.iso.datetime({ offset: true }).nullish(),
+  })
+  const bookings = new Collection({ name: 'bookings', schema })
+  const start = '2030-01-07T10:00:00Z'
+  const filter = Object.freeze({ field: 'startsAt', operator: 'lt', value: start } as const)
+
+  app.register(bookings, allow)
+  app.get('/available', async (c) => {
+    const { records } = await bookings.controller.list(c, {
+      filters: [
+        { field: 'date', operator: 'gte', value: '2030-01-07' },
+        { field: 'time', operator: 'lt', value: '12:00' },
+        filter,
+      ],
+    })
+
+    return c.json(records.map((booking) => booking.name))
+  })
+  await app.open()
+  const slot = { name: 'Early', date: '2030-01-07', time: '11:00', startsAt: '2030-01-07T11:00:00+02:00' }
+
+  for (const body of [
+    slot,
+    { ...slot, startsAt: start },
+    { ...slot, time: '12:00' },
+    { ...slot, date: '2030-01-06' },
+  ]) {
+    expect((await write('/bookings', body)).status).toBe(201)
+  }
+  const result = await app.request('/available')
+
+  expect(result.status).toBe(200)
+  expect(await result.json()).toEqual(['Early'])
+  expect(filter).not.toHaveProperty('format')
+})
+
+test('controller lists validate programmatic filters and sort fields against the collection', async () => {
+  const accounts = new Collection({ name: 'accounts', schema: Account })
+
+  app.register(accounts, allow)
+  app.post('/search', async (c) => {
+    const { total } = await accounts.controller.list(c, await c.req.json())
+
+    return c.json({ total })
+  })
+  await app.open()
+  expect((await write('/accounts', account)).status).toBe(201)
+
+  for (const filter of [
+    { field: 'name', value: 'Bob' },
+    { field: 'name', operator: 'eq', value: 'Bob' },
+  ]) {
+    expect(await (await write('/search', { filters: [filter] })).json()).toEqual({ total: 1 })
+  }
+
+  for (const query of [
+    { filters: [{ field: 'password', value: 'private' }] },
+    { filters: [{ field: 'unknown', value: 'missing' }] },
+    { filters: [{ field: 'name', value: 2 }] },
+    { filters: [{ field: 'name', format: 'date', value: '2030-01-07' }] },
+    { filters: [{ field: 'createdAt', format: 'time', value: '12:00' }] },
+    { filters: [{ field: 'createdAt', operator: 'gt', value: 'invalid' }] },
+    {
+      filters: [
+        { field: 'name', value: 'Bob' },
+        { field: 'name', operator: 'eq', value: 'Bob' },
+      ],
+    },
+    { filters: [null] },
+    { sort: [{ field: 'password', descending: true }] },
+    {
+      sort: [
+        { field: 'name', descending: false },
+        { field: 'name', descending: true },
+      ],
+    },
+    { page: { size: 101 } },
+    { page: { number: 0 } },
+  ]) {
+    expect((await write('/search', query)).status, JSON.stringify(query)).toBe(422)
+  }
+})
+
+test('registered GETs still supply resolved queries to existing list overrides', async () => {
+  class AccountController extends Controller<typeof Account> {
+    /** Observe the HTTP query before delegating to the base controller. */
+    override async list(c: RequestContext, query: QueryParams) {
+      c.header('X-Query', JSON.stringify(query))
+
+      return super.list(c, query)
+    }
+  }
+  const accounts = new Collection({ name: 'accounts', schema: Account, controller: AccountController })
+
+  expectTypeOf<{ page: { size: string } }>().not.toExtend<QueryInput>()
+  app.register(accounts, allow)
+  await app.open()
+  const response = await app.request('/accounts?filter[createdAt][gte]=2030-01-07T10:00:00Z')
+
+  expect(response.status).toBe(200)
+  expect(JSON.parse(response.headers.get('X-Query') ?? 'null')).toEqual({
+    page: { number: 1, size: 20 },
+    filters: [{ field: 'createdAt', operator: 'gte', value: '2030-01-07T10:00:00Z', format: 'datetime' }],
+    sort: [],
+  })
 })

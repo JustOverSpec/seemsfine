@@ -60,3 +60,6 @@ export const QueryParams = PaginationParams.extend({
 })
 
 export type QueryParams = z.infer<typeof QueryParams>
+
+/** Controller calls may omit any page option while keeping page values numeric. */
+export type QueryInput = Omit<z.input<typeof QueryParams>, 'page'> & { page?: Partial<Page> }
