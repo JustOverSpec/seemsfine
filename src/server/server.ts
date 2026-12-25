@@ -110,7 +110,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
     this.post(path, async (c) => {
       await authorized(c, 'create')
       const body = await parseJson(c, z.unknown())
-      const data = await controller.create(c, collection, body)
+      const data = await controller.create(c, body)
 
       return c.json(resourceResponse(await Controller.output(collection, data)), 201)
     })
@@ -121,7 +121,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
 
       comparable ??= comparableFields(schema, collection.queryFields)
       const query = readListQuery(url.searchParams, comparable)
-      const result = await controller.list(c, collection, query)
+      const result = await controller.list(c, query)
 
       const records = await Promise.all(result.records.map((record) => Controller.output(collection, record)))
 
@@ -130,7 +130,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
 
     this.get(item, async (c) => {
       await authorized(c, 'read')
-      const data = await controller.get(c, collection, c.req.param('id'))
+      const data = await controller.get(c, c.req.param('id'))
 
       return c.json(resourceResponse(await Controller.output(collection, data)))
     })
@@ -138,14 +138,14 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
     this.patch(item, async (c) => {
       await authorized(c, 'update')
       const body = await parseJson(c, z.unknown())
-      const data = await controller.update(c, collection, c.req.param('id'), body)
+      const data = await controller.update(c, c.req.param('id'), body)
 
       return c.json(resourceResponse(await Controller.output(collection, data)))
     })
 
     this.delete(item, async (c) => {
       await authorized(c, 'delete')
-      await controller.delete(c, collection, c.req.param('id'))
+      await controller.delete(c, c.req.param('id'))
 
       return c.body(null, 204)
     })

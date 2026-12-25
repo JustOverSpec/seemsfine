@@ -87,7 +87,9 @@ SeemsFine is HTTP-first. People, applications and agents can use the same HTTP A
 
 Describe a booking with a Zod resource schema and declare a collection of bookings. Register it with `app.register(bookings, { authorize })` before opening the server. SeemsFine supplies the standard routes and validation. Each action is denied unless your authorization policy explicitly allows it.
 
-You can override the collection path, validators and controller.
+You can override the collection path, validators and controller. Pass a controller class with `new Collection({ name: 'bookings', schema: Booking, controller: BookingController })`. Each collection creates one instance shared by its requests.
+
+Extend `Controller<typeof Booking>` from `seemsfine/controllers` to access the collection through `this.collection` and get typed records from `super.get(c, id)`. Keep request-specific data on Hono's context `c`.
 
 For instance, you probably have an opinion about how late someone can cancel a haircut. You probably don't have one about how to build the link to the next page of bookings.
 

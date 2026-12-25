@@ -12,7 +12,10 @@ export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   createInputValidator?: z.ZodObject
   updateInputValidator?: z.ZodObject
   outputValidator?: z.ZodObject
-  controller?: Controller
+  /** Construct one controller after the collection has initialized its validators. */
+  controller?: new (
+    collection: Collection<M>,
+  ) => Controller<M>
 }
 
 /** Reuse stored values for shared fields. Only explicitly replaced validators parse output again. */
@@ -45,7 +48,7 @@ export class Collection<M extends ResourceModel = ResourceModel> {
   readonly name: string
   readonly schema: M
   readonly path: string
-  readonly controller: Controller
+  readonly controller: Controller<M>
   readonly createInputValidator: z.ZodObject
   readonly updateInputValidator: z.ZodObject
   readonly outputValidator: z.ZodObject
@@ -69,7 +72,6 @@ export class Collection<M extends ResourceModel = ResourceModel> {
     if (typeof this.path !== 'string' || !/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(this.path)) {
       throw new TypeError('A collection path must contain only literal URL segments')
     }
-    this.controller = options.controller ?? new Controller()
 
     const shape: z.ZodRawShape = this.schema.shape
     const fields = z.strictObject(shape)
@@ -84,5 +86,9 @@ export class Collection<M extends ResourceModel = ResourceModel> {
     // A replaced output field can redact its stored value. Queries must not reveal it indirectly.
     this.queryFields = new Set(Object.keys(output.shape).filter((key) => output.shape[key] === shape[key]))
     this.outputValidator = outputFields(this.schema, output)
+
+    const ControllerClass = options.controller ?? Controller
+
+    this.controller = new ControllerClass(this)
   }
 }

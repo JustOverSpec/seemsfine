@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, expectTypeOf, test } from 'bun:test'
 import { z } from 'zod'
 
 import type { Domain, RequestContext } from 'seemsfine'
@@ -34,20 +34,32 @@ function write(path: string, body: unknown, method = 'POST') {
   return app.request(path, { method, body: JSON.stringify(body) })
 }
 
-test('the selected controller receives the original request context on the configured collection path', async () => {
-  class AccountController extends Controller {
-    /** Echo the request ID without changing the default lookup. */
-    override async get<D extends Domain>(c: RequestContext<D>, collection: Collection, id: string) {
-      c.header('X-Lookup', c.var.requestId)
+test('a controller override cannot require a field specific to one server', () => {
+  type RegionalLookup = (
+    c: RequestContext<Domain & { region: string }>,
+    id: string,
+  ) => Promise<z.output<typeof Account>>
 
-      return super.get(c, collection, id)
+  expectTypeOf<RegionalLookup>().not.toExtend<Controller<typeof Account>['get']>()
+})
+
+test('the selected controller receives the original request context on the configured collection path', async () => {
+  class AccountController extends Controller<typeof Account> {
+    /** Use the configured collection and the typed record from the default lookup. */
+    override async get(c: RequestContext, id: string) {
+      const user = await super.get(c, id)
+
+      c.header('X-Lookup', c.var.requestId)
+      c.header('X-Collection', this.collection.name)
+
+      return { ...user, name: user.name.toUpperCase() }
     }
   }
   const accounts = new Collection({
     name: 'accounts',
     schema: Account,
     path: '/api/users',
-    controller: new AccountController(),
+    controller: AccountController,
   })
 
   app.register(accounts, allow)
@@ -61,19 +73,47 @@ test('the selected controller receives the original request context on the confi
   expect(read.status).toBe(200)
   expect(read.headers.get('X-Lookup')).toBeTruthy()
   expect(read.headers.get('X-Lookup')).toBe(read.headers.get('X-Request-Id'))
-  expect(await read.json()).toEqual({ data })
+  expect(read.headers.get('X-Collection')).toBe('accounts')
+  expect(await read.json()).toEqual({ data: { ...data, name: 'BOB' } })
   expect((await app.request('/accounts')).status).toBe(404)
 })
 
+test('reusing a controller class keeps writes and reads bound to their own collection', async () => {
+  class AccountController extends Controller<typeof Account> {
+    /** Identify the collection that handled each write. */
+    override async create(c: RequestContext, input: unknown) {
+      c.header('X-Collection', this.collection.name)
+
+      return super.create(c, input)
+    }
+  }
+  const users = new Collection({ name: 'users', schema: Account, controller: AccountController })
+  const staff = new Collection({ name: 'staff', schema: Account, controller: AccountController })
+
+  app.register(users, allow)
+  app.register(staff, allow)
+  await app.open()
+  const created = await write('/users', account)
+
+  expect(created.status).toBe(201)
+  expect(created.headers.get('X-Collection')).toBe('users')
+  const { data } = JsonApiResponse.parse(await created.json())
+
+  expect(await (await app.request('/staff')).json()).toMatchObject({ data: [] })
+  expect(await (await app.request('/users')).json()).toMatchObject({ data: [data] })
+  expect((await app.request(`/staff/${data.id}`, { method: 'DELETE' })).status).toBe(404)
+  expect((await app.request(`/users/${data.id}`, { method: 'DELETE' })).status).toBe(204)
+})
+
 test('all HTTP responses exclude passwords even when the controller returns extra fields', async () => {
-  class Custom extends Controller {
+  class Custom extends Controller<typeof Account> {
     /** Include a private value to check the final response boundary. */
-    override async get<D extends Domain>(c: RequestContext<D>, collection: Collection, id: string) {
-      return { ...(await super.get(c, collection, id)), password: 'override', internal: 42 }
+    override async get<D extends Domain>(c: RequestContext<D>, id: string) {
+      return { ...(await super.get(c, id)), password: 'override', internal: 42 }
     }
   }
 
-  app.register(new Collection({ name: 'users', schema: Account, controller: new Custom() }), allow)
+  app.register(new Collection({ name: 'users', schema: Account, controller: Custom }), allow)
   await app.open()
   const created = JsonApiResponse.parse(await (await write('/users', account)).json())
   const path = `/users/${created.data.id}`
@@ -370,12 +410,12 @@ test('an intervening PATCH wins over an in-flight validation', async () => {
 test('an async refinement cannot add patch fields after input validation', async () => {
   let patch: Partial<Order> = {}
 
-  class Custom extends Controller {
+  class Custom extends Controller<typeof schema> {
     /** Retain the actual input so the refinement can attempt to change it. */
-    override async update<D extends Domain>(c: RequestContext<D>, collection: Collection, id: string, input: unknown) {
+    override async update(c: RequestContext, id: string, input: unknown) {
       patch = input as Partial<Order>
 
-      return super.update(c, collection, id, input)
+      return super.update(c, id, input)
     }
   }
   const schema = Order.extend({
@@ -386,7 +426,7 @@ test('an async refinement cannot add patch fields after input validation', async
     return true
   })
 
-  app.register(new Collection({ name: 'orders', schema, controller: new Custom() }), allow)
+  app.register(new Collection({ name: 'orders', schema, controller: Custom }), allow)
   await app.open()
   const created = await createOrder()
   const response = await app.request(`/orders/${created.id}`, { method: 'PATCH', body: '{"quantity":2}' })

@@ -105,7 +105,7 @@ test('Multi requires a trusted tenant and isolates reads, writes and uniqueness 
       /** A custom read must still require a valid owner. */
       async get() { return { name: 'custom' } }
     }
-    const custom = new Collection({ name: 'custom', schema: Order, controller: new CustomController() })
+    const custom = new Collection({ name: 'custom', schema: Order, controller: CustomController })
 
     app.register(custom, { authorize: () => true })
     app.register(new Collection({ name: 'orders', schema: Order }), { authorize: () => true })

@@ -17,6 +17,7 @@ test('a collection derives strict writable fields and a public output shape from
   expect(accounts.schema).toBe(Account)
   expect(accounts.path).toBe('/accounts')
   expect(accounts.controller).toBeInstanceOf(Controller)
+  expect(accounts.controller.collection).toBe(accounts)
   expect(accounts.createInputValidator.parse(input)).toEqual(input)
   expect(accounts.createInputValidator.safeParse({ ...input, id: 'mine' }).success).toBe(false)
   expect(accounts.updateInputValidator.parse({ name: 'Bill' })).toEqual({ name: 'Bill' })
@@ -29,6 +30,22 @@ test('a collection derives strict writable fields and a public output shape from
     'description',
     'email',
   ])
+})
+
+test('each collection constructs its own controller with the configured validators', () => {
+  class AccountController extends Controller<typeof Account> {
+    readonly output = this.collection.outputValidator
+  }
+  const accounts = new Collection({ name: 'accounts', schema: Account, controller: AccountController })
+  const staff = new Collection({ name: 'staff', schema: Account, controller: AccountController })
+
+  expect(accounts.controller).toBeInstanceOf(AccountController)
+  expect(accounts.controller).not.toBe(staff.controller)
+  expect(accounts.controller.collection).toBe(accounts)
+  expect(staff.controller.collection).toBe(staff)
+  expect(accounts.controller).toHaveProperty('output', accounts.outputValidator)
+  // @ts-expect-error Collections accept a class so a controller instance cannot be shared.
+  expect(() => new Collection({ name: 'others', schema: Account, controller: accounts.controller })).toThrow(TypeError)
 })
 
 test('models cannot declare the tenant field owned by the datastore', () => {
