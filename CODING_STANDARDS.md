@@ -53,15 +53,21 @@ Use JSON:API as a design reference. SeemsFine has one `application/json` contrac
 - Use `filter[field]` for equality and `sort` for comma-separated fields with a leading `-` for descending order. Allow only supported fields whose stored values are visible to the caller.
 - Use `page[number]` and `page[size]` for pagination. Return `meta.pagination` and preserve the rest of the query in the `self`, `first`, `last`, `prev` and `next` links.
 
-#### Planned GET field selection and inclusion
+#### GET field selection
+
+- Select top-level fields on a single record or list with `fields=startsAt,status`. Omit `fields` for all permitted fields. Always retain `id` when permitted. An empty `fields=` selects only that ID.
+- Apply field selection after output validation. Allow filtering and sorting on permitted fields even if the fieldset omits them.
+- Return `422` for repeated `fields` parameters, empty names in a comma-separated list and unknown or disallowed fields. Treat hidden and unknown fields alike. Reject `fields[relationship]` until inclusion is supported.
+
+#### Planned GET inclusion
 
 These rules apply to the planned single-record and list responses. See [why we chose inline inclusion](README.md#why-we-plan-to-include-related-records-inline).
 
-- Select ordinary fields with `fields=startsAt,status` on the primary record and `fields[stylist]=name` on the expanded stylist. Omit a fieldset for all permitted fields. Always retain `id` when permitted. An empty fieldset selects only that ID.
+- Apply the same field selection rules independently to each expansion, for example `fields[stylist]=name`.
 - Expand one level of parents or references with `include=location,stylist`. Derive `stylist` from `stylistId`. Allow an explicit name override and reject unresolved name collisions at startup.
 - Keep inclusion independent of field selection. Return `stylist` inline even when `fields` omits `stylistId`. Keep permitted foreign keys unless the fieldset excludes them. A null reference expands to `null`.
 - Batch related reads within the current tenant. Enforce each target collection's read authorization and return `403` for unauthorized inclusion. Apply field selection after output validation on every record. Never expose hidden fields or IDs.
-- Return `422` for repeated `fields`, `fields[relationship]` or `include` parameters, unknown relationships, unknown or disallowed fields, and fieldsets for relationships absent from `include`. Treat hidden and unknown fields alike. Allow filtering and sorting on permitted fields even if the fieldset omits them.
+- Return `422` for repeated `fields[relationship]` or `include` parameters, unknown relationships and fieldsets for relationships absent from `include`.
 
 Nested inclusion and normalized responses are deferred. OpenAPI will describe the same HTTP contract for tools and agents.
 

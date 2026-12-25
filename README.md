@@ -155,6 +155,8 @@ Both forms accept `name`, `caseSensitive` and `where`. Use `unique: true` for th
 
 SeemsFine borrows `data`, `errors`, sorting and pagination links from JSON:API. To list appointments in order of start time, request `GET /bookings?filter[status]=booked&sort=startsAt`. Follow `links.next` until it's `null`.
 
+On a list or a single record, use `fields` to select the fields you need. For example, `GET /bookings?fields=startsAt,status` returns each appointment's start time, status and ID. Omit `fields` for all permitted fields or use `fields=` for just the ID. If the output validator hides the ID, it stays hidden.
+
 We use `application/json` and keep fields alongside `id`. Clients can send writable fields directly in a `POST` or `PATCH` body without wrapping them in a resource document. To move an appointment, send `{"startsAt":"2030-01-04T10:00:00Z"}` to `PATCH /bookings/{id}`. You'll get the updated booking in `data`.
 
 A strict [JSON:API 1.1](https://jsonapi.org/format/1.1/) client needs an adapter. It expects `application/vnd.api+json`, resource identifiers with `type` and `id`, and an `attributes` object for ordinary fields. SeemsFine also returns a numeric error `status` where JSON:API uses a string.

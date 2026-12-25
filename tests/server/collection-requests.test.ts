@@ -30,6 +30,8 @@ test.each([{}, { authorize: async () => false }, { authorize: () => 'yes' as nev
     for (const [method, path] of [
       ['POST', '/orders'],
       ['GET', '/orders?page[size]=x'],
+      ['GET', '/orders?fields=missing'],
+      ['GET', '/orders/missing?fields=missing'],
       ['GET', '/orders/missing'],
       ['PATCH', '/orders/missing'],
       ['DELETE', '/orders/missing'],
@@ -296,3 +298,80 @@ test.each([
     })
   },
 )
+
+test('a single GET fieldset keeps the ID and applies only to that request', async () => {
+  const app = await serve({ authorize: () => true })
+  const created = await createOrder(app)
+  const path = `/orders/${created.id}`
+
+  expect(await (await app.request(`${path}?fields=name,reference`)).json()).toEqual({
+    data: { id: created.id, name: 'First order', reference: 'A123' },
+  })
+  expect(await (await app.request(`${path}?fields=`)).json()).toEqual({ data: { id: created.id } })
+  expect(await (await app.request(path)).json()).toEqual({ data: created })
+})
+
+test('list fieldsets preserve filtering, sorting, totals and the selection across pages', async () => {
+  const app = await serve({ authorize: () => true })
+  const first = await createOrder(app)
+  const second = await createOrder(app, { ...order, reference: 'B123', total: 10 })
+
+  await createOrder(app, { ...order, reference: 'C123', total: 20, quantity: 2 })
+  const response = await app.request('/orders?fields=reference&sort=-total&filter[quantity]=1&page[size]=1')
+  const page = JsonApiListResponse.parse(await response.json())
+
+  expect(page.data).toEqual([{ id: second.id, reference: 'B123' }])
+  expect(page.meta.pagination.totalItems).toBe(2)
+  const next = await app.request(z.string().parse(page.links.next))
+
+  expect(JsonApiListResponse.parse(await next.json()).data).toEqual([{ id: first.id, reference: 'A123' }])
+})
+
+test('fieldsets select validated output and reject hidden and unknown fields alike', async () => {
+  const app = new FineServer()
+  const schema = Order.extend({
+    labels: z.array(z.string()),
+    password: z.string(),
+  })
+  const outputValidator = schema.omit({ id: true, password: true }).extend({
+    reference: z.string().transform((value) => value.slice(-2)),
+  })
+
+  app.register(new Collection({ name: 'orders', schema, outputValidator }), { authorize: () => true })
+  onTestFinished(() => app.close())
+  await app.open()
+
+  for (const field of ['id', 'password', 'missing', 'constructor']) {
+    const result = await app.request(`/orders?fields=${field}`)
+
+    expect(result.status).toBe(422)
+    expect(await result.json()).toEqual({ errors: [{ status: 422, title: 'invalid fieldset', detail: 'fields' }] })
+  }
+
+  const created = await app.request('/orders', {
+    method: 'POST',
+    body: JSON.stringify({ ...order, labels: ['rush'], password: 'private' }),
+  })
+
+  expect(created.status).toBe(201)
+  const page = JsonApiListResponse.parse(await (await app.request('/orders?fields=reference,labels')).json())
+
+  expect(page.data).toEqual([{ reference: '23', labels: ['rush'] }])
+  expect(JsonApiListResponse.parse(await (await app.request('/orders?fields=')).json()).data).toEqual([{}])
+})
+
+test('GET rejects repeated and malformed fieldsets before looking up an item or listing records', async () => {
+  const app = await serve({ authorize: () => true })
+
+  for (const path of ['/orders', '/orders/missing']) {
+    for (const query of [
+      'fields=name&fields=total',
+      'fields=name,,total',
+      'fields=,name',
+      'fields=name,',
+      'fields[customer]=name',
+    ]) {
+      expect((await app.request(`${path}?${query}`)).status, query).toBe(422)
+    }
+  }
+})

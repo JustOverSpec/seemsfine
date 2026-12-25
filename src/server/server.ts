@@ -21,8 +21,10 @@ import {
   handleNotFound,
   listResponse,
   parseJson,
+  readFieldset,
   readListQuery,
   resourceResponse,
+  selectFields,
   serviceUnavailable,
 } from '#web'
 import { claimServer, releaseServer } from './active-server.ts'
@@ -125,18 +127,22 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
 
       comparable ??= comparableFields(schema, collection.queryFields)
       const query = readListQuery(url.searchParams, comparable)
+      const fields = readFieldset(url.searchParams, collection.outputValidator)
       const result = await controller.list(c, query)
 
-      const records = await Promise.all(result.records.map((record) => Controller.output(collection, record)))
+      const records = await Promise.all(
+        result.records.map(async (record) => selectFields(await Controller.output(collection, record), fields)),
+      )
 
       return c.json(listResponse(url, query.page, { records, total: result.total }))
     })
 
     this.get(item, async (c) => {
       await authorized(c, 'read')
+      const fields = readFieldset(new URL(c.req.url).searchParams, collection.outputValidator)
       const data = await controller.get(c, c.req.param('id'))
 
-      return c.json(resourceResponse(await Controller.output(collection, data)))
+      return c.json(resourceResponse(selectFields(await Controller.output(collection, data), fields)))
     })
 
     this.patch(item, async (c) => {

@@ -1,5 +1,5 @@
 export type { ComparableFields } from './query-params.ts'
 export { handleError, handleNotFound, parseJson, serviceUnavailable } from './error-handler.ts'
 export { listPage } from './pagination.ts'
-export { comparableFields, readListQuery } from './query-params.ts'
-export { listResponse, resourceResponse } from './response.ts'
+export { comparableFields, readFieldset, readListQuery } from './query-params.ts'
+export { listResponse, resourceResponse, selectFields } from './response.ts'

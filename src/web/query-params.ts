@@ -63,6 +63,29 @@ function filterValue(type: 'string' | 'number' | 'boolean', text: string) {
   return jsonNumber.test(text) && Number.isFinite(Number(text)) ? Number(text) : undefined
 }
 
+/** An absent fieldset keeps the full response. An empty one keeps only the ID. */
+export function readFieldset(query: URLSearchParams, output: z.ZodObject) {
+  let text: string | undefined
+
+  for (const [name, value] of query) {
+    if (name.startsWith('fields[')) throw new InputValidationError(422, 'unsupported query parameter', name)
+    if (name !== 'fields') continue
+    if (text !== undefined) throw new InputValidationError(422, 'repeated query parameter', name)
+    text = value
+  }
+
+  if (text === undefined) return undefined
+
+  const fields = new Set(text ? text.split(',') : [])
+
+  for (const field of fields) {
+    if (!field || !Object.hasOwn(output.shape, field)) throw new InputValidationError(422, 'invalid fieldset', 'fields')
+  }
+  if (Object.hasOwn(output.shape, 'id')) fields.add('id')
+
+  return fields
+}
+
 /** Reads the fields to sort by. Naming each only once also keeps the number of terms within what SQLite accepts. */
 function sortTerms(text: string, fields: ComparableFields): ListSort[] {
   const seen = new Set<string>()
