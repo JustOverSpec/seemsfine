@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo-horizontal-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/logo-horizontal-light.svg">
-    <img src="docs/logo-horizontal-light.svg" width="280" alt="SeemsFine">
+    <img src="docs/logo-horizontal-light.svg" width="420" alt="SeemsFine">
   </picture>
 </h1>
 
