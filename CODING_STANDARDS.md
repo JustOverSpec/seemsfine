@@ -44,6 +44,17 @@ Export the schema and its inferred type under the same name, as in [the Order ex
 
 The [persistence example](examples/07-model-persistence.ts) registers a collection with `app.register()` and uses `app.request()` for in-process writes. Its policy allows every action for a local Solo demo only.
 
+### Collection HTTP contract
+
+Use JSON:API as a design reference. SeemsFine has one `application/json` contract and does not claim JSON:API compliance. Keep request parsing and response formatting in `src/web/`. Controllers and datastores work with plain records.
+
+- Accept fields directly in `POST` and `PATCH` bodies. Keep record fields alongside `id` without requiring `type`, an `attributes` wrapper or JSON:API media type negotiation.
+- Return one record or a list in `data`. A successful `DELETE` returns `204` with no body. Return failures in an `errors` array with a numeric `status`, a `title` and optional `detail` per error.
+- Use `filter[field]` for equality and `sort` for comma-separated fields with a leading `-` for descending order. Allow only supported fields whose stored values are visible to the caller.
+- Use `page[number]` and `page[size]` for pagination. Return `meta.pagination` and preserve the rest of the query in the `self`, `first`, `last`, `prev` and `next` links.
+
+Sparse fieldsets and inclusion of related records are planned. The relationship representation is still open. OpenAPI will describe this same contract for tools and agents.
+
 ### Dependencies and responsibilities
 
 The server wires the parts together. Controllers use models, web helpers and datastore contracts. Keep dependencies pointing toward those shared definitions so persistence and HTTP handling can change independently.

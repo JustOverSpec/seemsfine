@@ -95,6 +95,14 @@ You can override the collection path, validators and controller.
 
 For instance, you probably have an opinion about how late someone can cancel a haircut. You probably don't have one about how to build the link to the next page of bookings.
 
+### What goes over the wire?
+
+SeemsFine borrows conventions from JSON:API and keeps the records themselves flat. To move a booking, send `{"startsAt":"2030-01-04T10:00:00Z"}` as the JSON body of `PATCH /bookings/{id}`. You'll get the updated booking in `data`.
+
+To list appointments in order of start time, request `GET /bookings?filter[status]=booked&sort=startsAt`. Follow `links.next` until it's `null`.
+
+We plan to support field selection, related records and OpenAPI generation. See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract) for what works today.
+
 ## Design principles
 
 ### Good practices should come as standard.
