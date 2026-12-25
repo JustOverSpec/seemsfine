@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Resource } from '#models'
 import { Controller } from '#controllers'
 
-export type ResourceModel = z.ZodObject<Pick<typeof Resource.shape, 'id' | 'createdAt' | 'updatedAt'>>
+export type ResourceModel = typeof Resource
 
 export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   name: string

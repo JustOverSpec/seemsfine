@@ -1,5 +1,5 @@
 export type { ResourceFieldConstraints, ResourceSchemaConstraints } from './resources/constraints.ts'
-export { Resource } from './resources/resource.ts'
+export { NamedResource, Resource } from './resources/resource.ts'
 export { ListFilter, ListSort, PaginationParams, QueryParams } from './web/query-params.ts'
 export {
   JsonApiErrorResponse,

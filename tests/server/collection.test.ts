@@ -3,9 +3,9 @@ import { z } from 'zod'
 
 import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
-import { Resource } from 'seemsfine/models'
+import { NamedResource } from 'seemsfine/models'
 
-const Account = Resource.extend({
+const Account = NamedResource.extend({
   password: z.string(),
   email: z.email(),
 }).refine((account) => account.password !== account.name)
@@ -23,10 +23,10 @@ test('a collection derives strict writable fields and a public output shape from
   expect(accounts.updateInputValidator.safeParse({ tenantId: 'blue' }).success).toBe(false)
   expect(Object.keys(accounts.outputValidator.shape)).toEqual([
     'id',
-    'name',
-    'description',
     'createdAt',
     'updatedAt',
+    'name',
+    'description',
     'email',
   ])
 })

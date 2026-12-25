@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
-import { Resource } from 'seemsfine/models'
+import { NamedResource } from 'seemsfine/models'
 
-export const Order = Resource.extend({
+export const Order = NamedResource.extend({
   reference: z
     .string()
     .trim()
