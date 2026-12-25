@@ -1,8 +1,10 @@
 import type { Database } from 'bun:sqlite'
 import { SQLiteError } from 'bun:sqlite'
 
+import type { UniqueConstraint } from '#models'
 import type { DatastoreScope, GenericOperations } from '../contract.ts'
 import { InputValidationError, QueryError, UniqueViolationError } from '#errors'
+import { validateUnique } from '../constraints.ts'
 import { DatastoreRecord, ListPage } from '../contract.ts'
 
 /** Reject identifiers that cannot be round-tripped through SQLite text bindings. */
@@ -85,7 +87,7 @@ function sqlText(text: string) {
   return `'${text.replaceAll("'", "''")}'`
 }
 
-/** Translate conflicts on the primary key or a named expression index into the public field name. */
+/** Translate conflicts on the primary key or a named expression index into the public conflict detail. */
 function query<T>(operation: () => T): T {
   try {
     return operation()
@@ -94,12 +96,12 @@ function query<T>(operation: () => T): T {
       if (error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY')
         throw new UniqueViolationError(409, 'uniqueness violation', 'id')
 
-      const match = error.message.match(/index 'fine_unique_[0-9a-f]+_([0-9a-f]+)'$/)
+      const match = error.message.match(/index 'fine_unique_[0-9a-f]+_([0-9a-f]+)(?:_[0-9a-f]+)?'$/)
 
       if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' && match?.[1]) {
-        const field = JSON.parse(Buffer.from(match[1], 'hex').toString())
+        const detail = JSON.parse(Buffer.from(match[1], 'hex').toString())
 
-        throw new UniqueViolationError(409, 'uniqueness violation', field)
+        throw new UniqueViolationError(409, 'uniqueness violation', detail)
       }
 
       const failure = new QueryError()
@@ -114,14 +116,36 @@ function query<T>(operation: () => T): T {
 }
 
 /** An expression index stores the JSON representation, so numbers, booleans and strings remain distinct. */
-export function enforceUnique(db: Database, collection: string, fields: readonly string[]) {
+export function enforceUnique(db: Database, collection: string, constraints: readonly (string | UniqueConstraint)[]) {
+  validateUnique(constraints)
   const prefix = `${uniquePrefix}${encodeName(identifier(collection))}_`
+  const wanted = new Map<string, string>()
 
-  if (!Array.isArray(fields) || fields.some((field) => typeof field !== 'string')) {
-    throw new TypeError('Expected an array of field names')
+  for (const constraint of constraints) {
+    const {
+      fields,
+      name,
+      caseSensitive = true,
+      where,
+    } = typeof constraint === 'string' ? { fields: [constraint] } : constraint
+    const keys = fields.map((field) => {
+      const value = `NULLIF(document -> ${sqlText(fieldPath(field))}, 'null')`
+
+      return caseSensitive ? value : `CASE WHEN json_type(${value}) = 'text' THEN lower(${value}) ELSE ${value} END`
+    })
+    const predicates = [`collection = ${sqlText(collection)}`]
+
+    for (const [field, value] of Object.entries(where ?? {})) {
+      predicates.push(`document -> ${sqlText(fieldPath(field))} = ${sqlText(JSON.stringify(value))}`)
+    }
+
+    const definition = `(owner, ${keys.join(', ')}) WHERE ${predicates.join(' AND ')}`
+    const detail = name ?? fields.join(', ')
+    // Keep existing shorthand indexes. A changed rule must be rebuilt even when its public name stays the same.
+    const suffix = typeof constraint === 'string' ? '' : `_${Bun.SHA256.hash(definition, 'hex')}`
+
+    wanted.set(prefix + encodeName(detail) + suffix, definition)
   }
-
-  const wanted = new Map(fields.map((field) => [prefix + encodeName(field), field]))
 
   /** Read only indexes owned by this collection. Recheck under the write lock after a change. */
   function currentIndexes() {
@@ -149,11 +173,9 @@ export function enforceUnique(db: Database, collection: string, fields: readonly
           db.run(`DROP INDEX "${index.replaceAll('"', '""')}"`)
         }
 
-        for (const [index, field] of wanted) {
+        for (const [index, definition] of wanted) {
           if (existing.has(index)) continue
-          db.run(`CREATE UNIQUE INDEX ${index} ON fine_records (
-            owner, NULLIF(document -> ${sqlText(fieldPath(field))}, 'null')
-          ) WHERE collection = ${sqlText(collection)}`)
+          db.run(`CREATE UNIQUE INDEX ${index} ON fine_records ${definition}`)
         }
       })
       .immediate(),

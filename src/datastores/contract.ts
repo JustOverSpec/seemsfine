@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import type { UniqueConstraint } from '#models'
 import { ListFilter, ListSort } from '#models'
 
 export type { ListFilter, ListSort } from '#models'
@@ -71,8 +72,8 @@ export interface Datastore {
   /** Bind record operations to one explicit owner for the lifetime of this handle. */
   scope(owner: DatastoreScope): GenericOperations
 
-  /** Replace this collection's unique fields atomically. Null and absent values do not conflict. */
-  enforceUnique(collection: string, fields: readonly string[]): Promise<void>
+  /** Replace this collection's unique constraints atomically. Null and absent values do not conflict. */
+  enforceUnique(collection: string, constraints: readonly (string | UniqueConstraint)[]): Promise<void>
 
   /** Check the connection without touching application records. Reject with ConnectionError if unavailable. */
   ping(): Promise<void>

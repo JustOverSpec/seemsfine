@@ -324,3 +324,94 @@ test.each(["it's", "') OR 1=1 --", '%', '$', 'a.b', 'a[0]', 'a"."b', 'a\\b', '__
     await solo.create(field, { id: 'two', [field]: '%' })
   },
 )
+
+test('compound uniqueness compares complete field groups within each owner', async () => {
+  const blue = store.scope({ tenantId: 'blue' })
+  const green = store.scope({ tenantId: 'green' })
+  const note = { id: 'a', category: 'private', code: 'X' }
+
+  await store.enforceUnique('notes', [{ fields: ['category', 'code'] }])
+  await blue.create('notes', note)
+  await green.create('notes', note)
+  await blue.create('notes', { ...note, id: 'b', category: 'work' })
+  await blue.create('notes', { ...note, id: 'c', code: 'x' })
+  await blue.create('notes', { id: 'd', category: 'private', code: null })
+  await blue.create('notes', { id: 'e', category: 'private' })
+  await expect(blue.create('notes', { ...note, id: 'f' })).rejects.toMatchObject({
+    status: 409,
+    detail: 'category, code',
+  })
+})
+
+test('conditional uniqueness checks every literal predicate on create and update', async () => {
+  const notes = store.scope({ solo: true })
+  const where = { active: true, "it's.open": "O'Brien", version: 1, deleted: null }
+  const note = { ...where, id: 'a', category: 'Blue', code: 'X' }
+
+  await store.enforceUnique('notes', [{ fields: ['category', 'code'], caseSensitive: false, where }])
+  await notes.create('notes', note)
+  await notes.create('notes', { ...note, id: 'b', active: 1 })
+  await notes.create('notes', { ...note, id: 'c', "it's.open": "o'brien" })
+  await notes.create('notes', { ...note, id: 'd', version: '1' })
+  await notes.create('notes', {
+    id: 'e',
+    active: true,
+    "it's.open": "O'Brien",
+    version: 1,
+    category: 'Blue',
+    code: 'X',
+  })
+
+  const inactive = { ...note, id: 'f', active: false, category: 'blue', code: 'x' }
+  const active = { ...inactive, active: true }
+
+  await notes.create('notes', inactive)
+  await expect(notes.update('notes', active, inactive)).rejects.toMatchObject({ detail: 'category, code' })
+  expect(await notes.get('notes', 'f')).toEqual(inactive)
+  await notes.update('notes', { ...note, active: false }, note)
+  expect(await notes.update('notes', active, inactive)).toBe(true)
+})
+
+test('replacing options under the same name rolls back if existing records clash', async () => {
+  const notes = store.scope({ solo: true })
+  const rule = { name: 'activeCode', fields: ['code'], where: { active: true } }
+
+  await store.enforceUnique('notes', [rule])
+  await notes.create('notes', { id: 'a', code: 'A', active: true })
+  await notes.create('notes', { id: 'b', code: 'a', active: true })
+  await expect(store.enforceUnique('notes', [{ ...rule, caseSensitive: false }])).rejects.toMatchObject({
+    detail: 'activeCode',
+  })
+  await expect(notes.create('notes', { id: 'c', code: 'a', active: true })).rejects.toMatchObject({
+    detail: 'activeCode',
+  })
+  await store.enforceUnique('notes', [{ ...rule, where: { active: false } }])
+  await notes.create('notes', { id: 'c', code: 'a', active: true })
+})
+
+test('invalid uniqueness options never replace an active rule', async () => {
+  const notes = store.scope({ solo: true })
+
+  await store.enforceUnique('notes', ['code'])
+  await notes.create('notes', { id: 'a', code: 'A' })
+
+  for (const invalid of [
+    'other',
+    [{ fields: ['title'], caseSensitive: 'false' }],
+    [{ fields: ['title'], where: { active: [true] } }],
+    [{ fields: ['title'], where: { count: Number.NaN } }],
+    [{ fields: ['title'], where: null }],
+    [{ fields: ['title'], name: ' ' }],
+    [
+      { fields: ['title'], name: 'same' },
+      { fields: ['body'], name: 'same' },
+    ],
+    [{ fields: ['title', 'title'] }],
+    [{ fields: [] }],
+  ]) {
+    // @ts-expect-error JavaScript callers can supply invalid declarations.
+    await expect(store.enforceUnique('notes', invalid)).rejects.toBeInstanceOf(TypeError)
+  }
+
+  await expect(notes.create('notes', { id: 'b', code: 'A' })).rejects.toMatchObject({ detail: 'code' })
+})

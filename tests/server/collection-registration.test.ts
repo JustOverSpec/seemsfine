@@ -166,3 +166,118 @@ test('the Order example exposes its registered collection through HTTP', async (
     await datastore.close()
   }
 })
+
+test('named compound constraints report their name without disclosing conflicting values', async () => {
+  const app = new FineServer()
+  const schema = Order.extend({
+    reference: z.string(),
+    supplier: z.string(),
+  }).meta({ constraints: { compoundUnique: [{ name: 'supplierReference', fields: ['supplier', 'reference'] }] } })
+  const body = JSON.stringify({ name: 'First order', reference: 'A123', supplier: 'Acme', total: 5 })
+
+  app.register(new Collection({ name: 'orders', schema }), allow)
+  try {
+    await app.open()
+    expect((await app.request('/orders', { method: 'POST', body })).status).toBe(201)
+    const duplicate = await app.request('/orders', { method: 'POST', body })
+
+    expect(duplicate.status).toBe(409)
+    expect(await duplicate.json()).toEqual({
+      errors: [{ status: 409, title: 'uniqueness violation', detail: 'supplierReference' }],
+    })
+  } finally {
+    await app.close()
+  }
+})
+
+test('named individual constraints ignore ASCII case when requested beneath a wrapper', async () => {
+  const app = new FineServer()
+  const schema = Order.extend({
+    reference: z
+      .string()
+      .meta({ constraints: { unique: { name: 'orderCode', caseSensitive: false, where: { quantity: 1 } } } })
+      .optional(),
+  })
+
+  app.register(new Collection({ name: 'orders', schema }), allow)
+  try {
+    await app.open()
+
+    for (const reference of ['ÄA123', 'äa123']) {
+      const body = JSON.stringify({ name: 'First order', total: 5, reference })
+
+      expect((await app.request('/orders', { method: 'POST', body })).status).toBe(201)
+    }
+
+    const body = JSON.stringify({ name: 'Next order', total: 5, reference: 'Äa123' })
+    const exempt = JSON.stringify({ name: 'Exempt order', total: 5, reference: 'Äa123', quantity: 2 })
+
+    expect((await app.request('/orders', { method: 'POST', body: exempt })).status).toBe(201)
+    const duplicate = await app.request('/orders', { method: 'POST', body })
+
+    expect(duplicate.status).toBe(409)
+    expect(await duplicate.json()).toEqual({
+      errors: [{ status: 409, title: 'uniqueness violation', detail: 'orderCode' }],
+    })
+  } finally {
+    await app.close()
+  }
+})
+
+test.each([
+  { fields: [] },
+  { fields: ['name'] },
+  { fields: ['name', 'name'] },
+  { fields: ['name', 'missing'] },
+  { fields: ['name', 'total'], where: { missing: true } },
+  { fields: ['name', 'total'], name: ' ' },
+  { fields: ['name', 'total'], name: 'orderCode' },
+])('startup rejects invalid unique declaration %j', async (constraint) => {
+  const app = new FineServer()
+  const schema = Order.extend({
+    reference: z.string().meta({ constraints: { unique: { name: 'orderCode' } } }),
+  }).meta({ constraints: { compoundUnique: [constraint] } })
+
+  app.register(new Collection({ name: 'orders', schema }))
+  try {
+    await expect(app.open()).rejects.toBeInstanceOf(TypeError)
+  } finally {
+    await app.close()
+  }
+})
+
+test('invalid individual options cannot silently turn into unconditional uniqueness', async () => {
+  const app = new FineServer()
+  const schema = Order.extend({
+    // @ts-expect-error A field constraint cannot redirect uniqueness to a different field.
+    reference: z.string().meta({ constraints: { unique: { fields: ['total'] } } }),
+  })
+
+  app.register(new Collection({ name: 'orders', schema }))
+  try {
+    await expect(app.open()).rejects.toBeInstanceOf(TypeError)
+  } finally {
+    await app.close()
+  }
+})
+
+test.each([null, ''])('malformed compoundUnique %j preserves the existing constraints', async (compoundUnique) => {
+  const datastore = datastores.createSqliteDatastore(':memory:')
+  const records = datastore.scope({ solo: true })
+  const app = new FineServer({ datastore })
+  // @ts-expect-error JavaScript applications may supply a non-array declaration.
+  const schema = Order.meta({ constraints: { compoundUnique } })
+
+  try {
+    await datastore.enforceUnique('orders', [{ fields: ['name', 'total'] }])
+    await records.create('orders', { id: 'a', name: 'Order', total: 5 })
+    app.register(new Collection({ name: 'orders', schema }))
+    await expect(app.open()).rejects.toBeInstanceOf(TypeError)
+    await expect(records.create('orders', { id: 'b', name: 'Order', total: 5 })).rejects.toBeInstanceOf(
+      UniqueViolationError,
+    )
+  } finally {
+    await app.close()
+    await datastore.close()
+  }
+})

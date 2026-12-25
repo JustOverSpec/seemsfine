@@ -93,6 +93,32 @@ Extend `Controller<typeof Booking>` from `seemsfine/controllers` to access the c
 
 For instance, you probably have an opinion about how late someone can cancel a haircut. You probably don't have one about how to build the link to the next page of bookings.
 
+### Unique constraints
+
+Give each booking a case-insensitive reference and reserve a stylist's start time only while the booking is active.
+
+```ts
+import { z } from 'zod'
+import { Resource } from 'seemsfine/models'
+
+const Booking = Resource.extend({
+  reference: z.string().meta({ constraints: { unique: { caseSensitive: false } } }),
+  stylistId: z.uuid(),
+  startsAt: z.iso.datetime({ precision: 0 }),
+  status: z.enum(['booked', 'cancelled']),
+}).meta({
+  constraints: {
+    compoundUnique: [
+      { name: 'stylistStart', fields: ['stylistId', 'startsAt'], where: { status: 'booked' } },
+    ],
+  },
+})
+```
+
+SQLite enforces each rule per tenant. A cancellation frees the start time. Appointments with different start times can still overlap.
+
+Both forms accept `name`, `caseSensitive` and `where`. Use `unique: true` for the defaults. String keys are case-sensitive unless you opt into ASCII case folding. Every condition in `where` must match exactly, including type and case. Missing or null key fields are exempt. A conflict returns HTTP 409 with the rule name or, by default, the field names.
+
 ### What goes over the wire?
 
 SeemsFine borrows conventions from JSON:API and keeps the records themselves flat. To move a booking, send `{"startsAt":"2030-01-04T10:00:00Z"}` as the JSON body of `PATCH /bookings/{id}`. You'll get the updated booking in `data`.
