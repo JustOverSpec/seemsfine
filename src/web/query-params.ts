@@ -1,21 +1,29 @@
 import { z } from 'zod'
 
-import type { ListFilter, ListSort, QueryParams } from '#models'
+import type { ListSort, QueryParams } from '#models'
 import { InputValidationError } from '#errors'
-import { PaginationParams } from '#models'
+import { ListFilter, PaginationParams } from '#models'
 
 type JsonSchema = z.core.JSONSchema.BaseSchema
 
 /** The stored type of each field a list can filter and sort by. A Map is safe to search for a name like `__proto__`. */
-export type ComparableFields = Map<string, 'string' | 'number' | 'boolean'>
+type FieldType = 'string' | 'number' | 'boolean' | NonNullable<ListFilter['format']>
+
+export type ComparableFields = Map<string, FieldType>
 
 const jsonNumber = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/
 
+/** Keep ordinary strings equality-only, even when their contents resemble an ISO date. */
+function isTemporal(format: unknown): format is NonNullable<ListFilter['format']> {
+  return format === 'date' || format === 'time' || format === 'datetime'
+}
+
 /** The JSON types a schema's output can have, with `unknown` for any part that does not say. */
-function jsonTypes({ anyOf, oneOf, type }: JsonSchema): string[] {
+function jsonTypes({ anyOf, oneOf, type, format }: JsonSchema): string[] {
   const options = anyOf ?? oneOf
 
   if (options) return options.flatMap(jsonTypes)
+  if (type === 'string' && isTemporal(format)) return [format]
 
   return [type ?? 'unknown'].flat().map((name) => (name === 'integer' ? 'number' : name))
 }
@@ -39,13 +47,22 @@ export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<st
     if (!queryFields.has(field) || !isPlainName(field)) continue
 
     try {
-      const types = new Set(jsonTypes(z.toJSONSchema(schema, options)))
+      const json = z.toJSONSchema(schema, {
+        ...options,
+        override({ zodSchema, jsonSchema }) {
+          // Zod omits the JSON Schema format for ISO times and local datetimes.
+          if ('format' in zodSchema && isTemporal(zodSchema.format)) jsonSchema.format = zodSchema.format
+        },
+      })
+      const types = new Set(jsonTypes(json))
 
       types.delete('null')
 
       const [type] = types
 
-      if (types.size === 1 && (type === 'string' || type === 'number' || type === 'boolean')) fields.set(field, type)
+      if (types.size === 1 && (type === 'number' || type === 'boolean' || isTemporal(type))) fields.set(field, type)
+      else if (types.size && [...types].every((item) => item === 'string' || isTemporal(item)))
+        fields.set(field, 'string')
     } catch {
       // Zod runs the app's default functions here, and one that throws must not stop the other fields from listing.
     }
@@ -55,8 +72,8 @@ export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<st
 }
 
 /** Reads a filter's text as its field's type, or returns undefined if it is not a value of that type. */
-function filterValue(type: 'string' | 'number' | 'boolean', text: string) {
-  if (type === 'string') return text
+function filterValue(type: FieldType, text: string) {
+  if (type === 'string' || isTemporal(type)) return text
   if (type === 'boolean') return text === 'true' || (text === 'false' ? false : undefined)
 
   // A number too large to hold becomes infinite.
@@ -153,16 +170,27 @@ export function readListQuery(query: URLSearchParams, fields: ComparableFields):
       continue
     }
 
-    const field = /^filter\[(.*)\]$/.exec(name)?.[1] ?? ''
+    // Preserve shorthand equality for literal field names that contain brackets.
+    const content = /^filter\[(.*)\]$/.exec(name)?.[1] ?? ''
+    const match = fields.has(content) ? null : /^(.*)\]\[([^\]]+)$/.exec(content)
+    const field = match?.[1] ?? content
     const type = fields.get(field)
+    const parsed = ListFilter.shape.operator.safeParse(match?.[2])
 
-    if (!type) throw new InputValidationError(422, 'unsupported query parameter', name)
+    if (!type || !parsed.success) throw new InputValidationError(422, 'unsupported query parameter', name)
+
+    const operator = parsed.data ?? 'eq'
+
+    if (operator === 'eq' && filters.some((filter) => filter.field === field && filter.operator === 'eq'))
+      throw new InputValidationError(422, 'repeated query parameter', name)
 
     const value = filterValue(type, text)
+    const format = isTemporal(type) ? type : undefined
+    const filter = ListFilter.safeParse({ field, operator, value, format })
 
-    if (value === undefined) throw new InputValidationError(422, 'invalid filter value', name)
+    if (!filter.success) throw new InputValidationError(422, 'invalid filter value', name)
 
-    filters.push({ field, value })
+    filters.push(filter.data)
   }
 
   const page = { number: params.get('page[number]'), size: params.get('page[size]') }

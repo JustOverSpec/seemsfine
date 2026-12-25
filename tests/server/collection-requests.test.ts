@@ -145,6 +145,130 @@ test('list links preserve typed filters, descending sort and page size across re
   })
 })
 
+test('numeric comparisons combine both bounds and preserve filtered totals across pages', async () => {
+  const app = await serve({ authorize: () => true })
+
+  for (const total of [2, 5, 10, 20]) {
+    await createOrder(app, { ...order, total, reference: String(total) })
+  }
+  const response = await app.request('/orders?filter[total][gte]=5&filter[total][lt]=20&fields=total&page[size]=1')
+
+  expect(response.status).toBe(200)
+  const page = JsonApiListResponse.parse(await response.json())
+
+  expect(page.data).toMatchObject([{ total: 5 }])
+  expect(page.meta.pagination.totalItems).toBe(2)
+  expect(await (await app.request(z.string().parse(page.links.next))).json()).toMatchObject({ data: [{ total: 10 }] })
+  const upper = await app.request('/orders?filter[total][gt]=5&filter[total][lte]=20')
+
+  expect(JsonApiListResponse.parse(await upper.json()).data.map((item) => item.total)).toEqual([10, 20])
+})
+
+test('equality comparisons exclude missing and null values and reject duplicate equality', async () => {
+  const app = await serve({ authorize: () => true })
+
+  await createOrder(app)
+  await createOrder(app, { ...order, reference: 'B', description: null })
+  await createOrder(app, { ...order, reference: 'C', description: 'red' })
+  await createOrder(app, { ...order, reference: 'D', description: 'blue' })
+
+  for (const [op, expected] of [
+    ['', 'C'],
+    ['[eq]', 'C'],
+    ['[ne]', 'D'],
+  ] as const) {
+    const response = await app.request(`/orders?filter[description]${op}=red&fields=reference`)
+
+    expect(response.status).toBe(200)
+    expect(JsonApiListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([expected])
+  }
+
+  for (const query of ['filter[total]=5&filter[total][eq]=5', 'filter[total][eq]=5&filter[total]=5']) {
+    expect((await app.request(`/orders?${query}`)).status).toBe(422)
+  }
+})
+
+test('datetime comparisons use instants and preserve fractional precision across offsets', async () => {
+  const app = new FineServer()
+  const schema = Order.extend({
+    startsAt: z
+      .union([z.iso.datetime({ offset: true, local: true }), z.iso.datetime({ offset: true, precision: -1 })])
+      .nullish(),
+  })
+
+  onTestFinished(() => app.close())
+  app.register(new Collection({ name: 'orders', schema }), { authorize: () => true })
+  await app.open()
+
+  for (const [reference, startsAt] of [
+    ['before', '2029-12-31T23:59:59.99999999Z'],
+    ['midnight', '2030-01-01T15:00:00+15:00'],
+    ['local', '2030-01-01T00:00'],
+    ['minute', '2030-01-01T02:00+02:00'],
+    ['after', '2029-12-31T20:00:00.00000001-04:00'],
+    ['later', '2030-01-01T00:00:00.00000002Z'],
+    ['missing', null],
+  ]) {
+    await createOrder(app, { ...order, reference, startsAt })
+  }
+
+  for (const [query, references] of [
+    [
+      'filter[startsAt][gte]=2030-01-01T00:00:00Z&filter[startsAt][lt]=2030-01-01T00:00:00.00000002Z',
+      ['midnight', 'local', 'minute', 'after'],
+    ],
+    ['filter[startsAt][eq]=2030-01-01T00:00Z', ['midnight', 'local', 'minute']],
+    ['filter[startsAt][eq]=2030-01-01T00:00:00.000Z', ['midnight', 'local', 'minute']],
+    ['filter[startsAt][ne]=2030-01-01T01:00:00%2B01:00', ['before', 'after', 'later']],
+  ] as const) {
+    const response = await app.request(`/orders?${query}&fields=reference`)
+
+    expect(response.status).toBe(200)
+    expect(JsonApiListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([...references])
+  }
+
+  expect((await app.request('/orders?filter[startsAt][gt]=2030-02-30T00:00:00Z')).status).toBe(422)
+})
+
+test('date and wall-clock comparisons support nullable fields and prohibit ordering ordinary strings and booleans', async () => {
+  const app = new FineServer()
+  const schema = Order.extend({ day: z.iso.date(), starts: z.iso.time().nullish(), open: z.boolean() })
+
+  onTestFinished(() => app.close())
+  app.register(new Collection({ name: 'orders', schema }), { authorize: () => true })
+  await app.open()
+  await createOrder(app, { ...order, reference: 'A', day: '2024-02-28', starts: '12:00', open: false })
+  await createOrder(app, { ...order, reference: 'B', day: '2024-02-29', starts: '12:00:00.0001', open: true })
+  await createOrder(app, { ...order, reference: 'C', day: '2024-03-01', starts: '12:00:00.0002', open: true })
+
+  for (const [query, references] of [
+    ['filter[day][gt]=2024-02-28&filter[starts][lt]=12:00:00.0002', ['B']],
+    ['filter[starts]=12:00:00.0&filter[open][ne]=true', ['A']],
+    ['filter[day][lte]=2024-02-29&filter[open][eq]=true', ['B']],
+  ] as const) {
+    const response = await app.request(`/orders?${query}`)
+
+    expect(response.status).toBe(200)
+    expect(JsonApiListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([...references])
+  }
+
+  for (const query of [
+    'filter[day][gt]=2023-02-29',
+    'filter[starts][gt]=24:00',
+    'filter[open][gte]=true',
+    'filter[name][lt]=Z',
+    'filter[id][gt]=1',
+    'filter[open][ne]=1',
+    'filter[total][gt]=1e400',
+    'filter[total][gte]=5&filter[total][gte]=6',
+    'filter[total][like]=5',
+    'filter[total][gt][lt]=5',
+    'filter[tenantId][ne]=blue',
+  ]) {
+    expect((await app.request(`/orders?${query}`)).status, query).toBe(422)
+  }
+})
+
 test('page links preserve repeated application parameters and lead back from pages past the end', async () => {
   const app = await serve({ authorize: () => true })
   const path = '/orders?tag=a&tag=b%26c&page[number]=3'
@@ -373,5 +497,33 @@ test('GET rejects repeated and malformed fieldsets before looking up an item or 
     ]) {
       expect((await app.request(`${path}?${query}`)).status, query).toBe(422)
     }
+  }
+})
+
+test.each([
+  [Number('1750000000000000000'), Number('1750000000000000300'), Number('1750000000000000500')],
+  [0.099, 0.1, 0.101],
+])('numeric comparisons agree at the middle of %p, %p and %p', async (below, bound, above) => {
+  const app = await serve({ authorize: () => true })
+
+  for (const total of [below, bound, above]) {
+    await createOrder(app, { ...order, total, reference: String(total) })
+  }
+
+  for (const [operator, expected] of [
+    ['eq', [bound]],
+    ['lte', [below, bound]],
+    ['gt', [above]],
+    ['gte', [bound, above]],
+    ['lt', [below]],
+    ['ne', [below, above]],
+  ] as const) {
+    const response = await app.request(`/orders?filter[total][${operator}]=${bound}`)
+    const page = JsonApiListResponse.parse(await response.json())
+
+    expect(
+      page.data.map((item) => item.total),
+      operator,
+    ).toEqual([...expected])
   }
 })

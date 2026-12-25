@@ -153,7 +153,17 @@ Both forms accept `name`, `caseSensitive` and `where`. Use `unique: true` for th
 
 ### What goes over the wire?
 
-SeemsFine borrows `data`, `errors`, sorting and pagination links from JSON:API. To list appointments in order of start time, request `GET /bookings?filter[status]=booked&sort=startsAt`. Follow `links.next` until it's `null`.
+SeemsFine borrows `data`, `errors`, sorting and pagination links from JSON:API. To show booked appointments on the salon calendar for 7 January 2030 (UTC), include midnight on the 7th and exclude midnight on the 8th.
+
+```http
+GET /bookings?filter[status]=booked&filter[startsAt][gte]=2030-01-07T00:00:00Z&filter[startsAt][lt]=2030-01-08T00:00:00Z&sort=startsAt
+```
+
+Every filter must match. Follow `links.next` until it's `null`. Each page keeps the same filters and sort order.
+
+`filter[status]=booked` is shorthand for `filter[status][eq]=booked`. Use `ne` for “not equal”. Numbers and recognized ISO date and time fields also support `gt` (greater than), `gte` (at least), `lt` (less than) and `lte` (at most). Missing and null values never match, even with `ne`.
+
+Filters compare ISO timestamps by instant, accounting for offsets and fractional seconds. When the schema allows timestamps without a time zone, filters treat them as UTC. Time-only fields compare by clock time.
 
 On a list or a single record, use `fields` to select the fields you need. For example, `GET /bookings?fields=startsAt,status` returns each appointment's start time, status and ID. Omit `fields` for all permitted fields or use `fields=` for just the ID. If the output validator hides the ID, it stays hidden.
 

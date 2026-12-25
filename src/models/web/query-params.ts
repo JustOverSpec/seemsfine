@@ -23,10 +23,27 @@ export const PaginationParams = z.object({
 
 export type PaginationParams = z.infer<typeof PaginationParams>
 
-export const ListFilter = z.object({
-  field: z.string(),
-  value: z.union([z.string(), z.number(), z.boolean()]),
-})
+const temporal = {
+  date: z.iso.date(),
+  time: z.iso.time(),
+  datetime: z.union([
+    z.iso.datetime({ offset: true, local: true }),
+    z.iso.datetime({ offset: true, local: true, precision: -1 }),
+  ]),
+}
+
+export const ListFilter = z
+  .object({
+    field: z.string(),
+    format: z.enum(['date', 'time', 'datetime']).optional(),
+    operator: z.enum(['eq', 'ne', 'gt', 'gte', 'lt', 'lte']).optional(),
+    value: z.union([z.string(), z.number(), z.boolean()]),
+  })
+  .refine(({ value, format, operator }) => {
+    if (format) return temporal[format].safeParse(value).success
+
+    return typeof value === 'number' || !operator || operator === 'eq' || operator === 'ne'
+  })
 
 export type ListFilter = z.infer<typeof ListFilter>
 

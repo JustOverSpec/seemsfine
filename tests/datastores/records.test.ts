@@ -449,3 +449,42 @@ test('invalid uniqueness options never replace an active rule', async () => {
 
   await expect(notes.create('notes', { id: 'b', code: 'A' })).rejects.toMatchObject({ detail: 'code' })
 })
+
+test('datastore comparisons exclude other JSON types and validate operators before querying', async () => {
+  const records = store.scope({ tenantId: 'blue' })
+  const page = { offset: 0, limit: 10 }
+  const date = { id: 'date', value: '2024-01-01' }
+  const number = { id: 'number', value: 1 }
+  const rows: DatastoreRecord[] = [
+    date,
+    number,
+    { id: 'other', value: true },
+    { id: 'missing' },
+    { id: 'null', value: null },
+  ]
+
+  for (const row of rows) {
+    await records.create('mixed', row)
+  }
+
+  for (const [filter, expected] of [
+    [{ format: 'date', operator: 'lt', value: '2024-01-02' }, date],
+    [{ operator: 'gt', value: 0 }, number],
+    [{ operator: 'ne', value: 2 }, number],
+  ] as const) {
+    const result = await records.list('mixed', { ...page, filters: [{ field: 'value', ...filter }] })
+
+    expect(result).toEqual({ records: [expected], total: 1 })
+  }
+
+  for (const filter of [
+    { operator: 'invalid' as never, value: 1 },
+    { operator: 'gte', value: 'abc' },
+    { operator: 'lte', value: true },
+    { format: 'date', operator: 'eq', value: 'invalid' },
+  ] as const) {
+    await expect(records.list('mixed', { ...page, filters: [{ field: 'value', ...filter }] })).rejects.toThrow(
+      InputValidationError,
+    )
+  }
+})

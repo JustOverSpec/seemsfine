@@ -54,7 +54,10 @@ Use JSON:API as a design reference. SeemsFine has one `application/json` contrac
 
 - Accept fields directly in `POST` and `PATCH` bodies. Keep record fields alongside `id` without requiring `type`, an `attributes` wrapper or JSON:API media type negotiation.
 - Return one record or a list in `data`. A successful `DELETE` returns `204` with no body. Return failures in an `errors` array with a numeric `status`, a `title` and optional `detail` per error.
-- Use `filter[field]` for equality and `sort` for comma-separated fields with a leading `-` for descending order. Allow only supported fields whose stored values are visible to the caller.
+- Filter and sort only on supported fields whose stored values are visible to the caller. Use `sort` for comma-separated fields with a leading `-` for descending order.
+- Accept `filter[field]` as shorthand for `filter[field][eq]`. Support `eq` and `ne` on all filterable fields. Allow `gt`, `gte`, `lt` and `lte` only on numbers and recognized ISO date and time fields.
+- Combine filters with AND, including different operators on the same field. Missing and null values never match a comparison, including `ne`.
+- Return `422` for hidden or unknown fields, invalid values, unsupported operators and repeated field/operator pairs. Count shorthand and explicit equality as the same operator.
 - Use `page[number]` and `page[size]` for pagination. Return `meta.pagination` and preserve the rest of the query in the `self`, `first`, `last`, `prev` and `next` links.
 
 #### GET field selection
