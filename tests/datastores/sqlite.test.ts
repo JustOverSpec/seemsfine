@@ -245,3 +245,38 @@ test('SQLite refuses records that exceed its JSON nesting limit', async () => {
     await store.close()
   }
 })
+
+test('relationships survive a new connection and unchanged rules need no write lock', async () => {
+  using file = databaseFile()
+  const first = createSqliteDatastore(file.path)
+  const parent = {
+    target: 'folders',
+    field: 'folderId',
+    onDelete: 'cascade',
+    required: true,
+    nullable: false,
+    parent: true,
+  } as const
+  const rules = new Map([['notes', [parent]]])
+
+  try {
+    await first.enforceRelationships(rules)
+  } finally {
+    await first.close()
+  }
+
+  const reopened = createSqliteDatastore(file.path)
+
+  try {
+    const records = reopened.scope({ solo: true })
+
+    await expect(records.create('notes', { id: 'n', folderId: 'missing' })).rejects.toMatchObject({ status: 404 })
+    using writer = new Database(file.path)
+
+    writer.run('BEGIN IMMEDIATE')
+    await reopened.enforceRelationships(rules)
+    writer.run('ROLLBACK')
+  } finally {
+    await reopened.close()
+  }
+}, 10000)

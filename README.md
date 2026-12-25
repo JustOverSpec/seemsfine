@@ -93,6 +93,38 @@ Extend `Controller<typeof Booking>` from `seemsfine/controllers` to access the c
 
 For instance, you probably have an opinion about how late someone can cancel a haircut. You probably don't have one about how to build the link to the next page of bookings.
 
+### Parents and references
+
+A booking belongs to a location and can refer to a stylist. Declare both relationships with collection instances.
+
+```ts
+import { z } from 'zod'
+import { Collection } from 'seemsfine'
+import { NamedResource, Resource } from 'seemsfine/models'
+
+const locations = new Collection({ name: 'locations', schema: NamedResource })
+const stylists = new Collection({ name: 'stylists', schema: NamedResource })
+const bookings = new Collection({
+  name: 'bookings',
+  schema: Resource.extend({
+    stylistId: z.uuid().nullable(),
+    startsAt: z.iso.datetime(),
+  }),
+  parent: locations,
+  references: {
+    stylistId: { collection: stylists, onDelete: 'setNull' },
+  },
+})
+```
+
+Register all three collections in any order before `app.open()`. Startup checks that the exact target instances are registered and rejects cycles. Declare targets before using them. Self-references and callbacks are unsupported.
+
+To create a booking, send `stylistId` and `startsAt` to `POST /locations/:locationId/bookings`. The server supplies `locationId` from the URL. Override the derived field name with `parentIdField` for irregular plurals. Parent IDs and references must accept UUID version 4. Use `z.uuid()` for any version or `z.uuidv4()` for version 4 only. References can be optional or nullable. Targets must exist in the same tenant.
+
+Deletion defaults to `restrict` and returns 409 while dependants exist. Use `{ collection: locations, onDelete: 'cascade' }` to delete dependants with their parent. References also support `cascade`. When paths overlap, SQLite checks `restrict` before deleting any records, even if a cascade would remove the dependant.
+
+In this example, deleting a stylist sets the booking’s `stylistId` to null. Only nullable references support `setNull`. It bypasses whole-record model refinements, so use it only when clearing the field leaves a valid record. SQLite applies these policies without invoking dependent controllers or their authorization policies.
+
 ### Unique constraints
 
 Give each booking a case-insensitive reference and reserve a stylist's start time only while the booking is active.

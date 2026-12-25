@@ -1,14 +1,20 @@
 import { z } from 'zod'
 
+import type { Relationship } from '#datastores'
 import type { Resource } from '#models'
 import { Controller } from '#controllers'
 
 export type ResourceModel = typeof Resource
 
+type Reference = Collection | { collection: Collection; onDelete?: Relationship['onDelete'] }
+
 export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   name: string
   schema: M
   path?: string
+  parent?: Collection | { collection: Collection; onDelete?: 'restrict' | 'cascade' }
+  parentIdField?: string
+  references?: Partial<Record<Exclude<keyof M['shape'], keyof ResourceModel['shape']>, Reference>>
   createInputValidator?: z.ZodObject
   updateInputValidator?: z.ZodObject
   outputValidator?: z.ZodObject
@@ -48,12 +54,68 @@ export class Collection<M extends ResourceModel = ResourceModel> {
   readonly name: string
   readonly schema: M
   readonly path: string
+  readonly parent?: Collection
+  readonly parentIdField?: string
+  readonly references: Readonly<Record<string, Reference>>
+  readonly #parentDelete?: Relationship['onDelete']
   readonly controller: Controller<M>
   readonly createInputValidator: z.ZodObject
   readonly updateInputValidator: z.ZodObject
   readonly outputValidator: z.ZodObject
   readonly queryFields: ReadonlySet<string>
   readonly #overrides: { create?: z.ZodObject; update?: z.ZodObject }
+
+  /** Resolve targets by identity after registration and describe the stored UUID fields to the datastore. */
+  async relationships(collections: ReadonlyMap<string, Collection>): Promise<Relationship[]> {
+    const rules: Relationship[] = []
+
+    /** A reference must point to the actual registered instance, even if another collection shares its name. */
+    const resolve = async (field: string, reference: Reference, parent: boolean) => {
+      const target = reference instanceof Collection ? reference : reference?.collection
+      const policy = reference instanceof Collection ? undefined : reference?.onDelete
+      const onDelete = policy === undefined ? 'restrict' : policy
+      const message = `Invalid relationship ${this.name}.${field}`
+
+      if (!(target instanceof Collection)) throw new TypeError(`${message}: expected a collection`)
+      if (collections.get(target.name) !== target) throw new TypeError(`${message}: unregistered target ${target.name}`)
+      if (!parent && field === this.parentIdField) throw new TypeError(`${message}: already managed by the parent`)
+      if (!Object.hasOwn(this.schema.shape, field) || ['id', 'createdAt', 'updatedAt'].includes(field))
+        throw new TypeError(`${message}: expected an application field`)
+
+      const shape: z.ZodRawShape = this.schema.shape
+      const declared = shape[field]
+      let schema = declared
+      let required = true
+      let nullable = false
+
+      while (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
+        if (schema instanceof z.ZodOptional) required = false
+        else nullable = true
+        schema = schema.unwrap()
+      }
+      if (!(schema instanceof z.ZodUUID || (schema instanceof z.ZodString && schema.format === 'uuid')))
+        throw new TypeError(`${message}: expected a UUID`)
+
+      // z.uuid() stores its version on the schema, while z.string().uuid() adds a UUID check.
+      for (const check of [schema, ...(schema.def.checks ?? [])]) {
+        if (check instanceof z.ZodUUID && check._zod.def.version && check._zod.def.version !== 'v4')
+          throw new TypeError(`${message}: managed IDs are UUID version 4`)
+      }
+      if (parent && (!required || nullable)) throw new TypeError(`${message}: the parent ID is required`)
+      if (onDelete !== 'restrict' && onDelete !== 'cascade' && !(onDelete === 'setNull' && nullable))
+        throw new TypeError(`${message}: invalid onDelete policy`)
+      if (onDelete === 'setNull' && (!declared || !(await z.safeParseAsync(declared, null)).success))
+        throw new TypeError(`${message}: setNull requires a field that accepts null`)
+      rules.push({ field, target: target.name, onDelete, required, nullable, parent })
+    }
+
+    if (this.parent && this.parentIdField)
+      await resolve(this.parentIdField, { collection: this.parent, onDelete: this.#parentDelete }, true)
+
+    for (const [field, reference] of Object.entries(this.references)) await resolve(field, reference, false)
+
+    return rules
+  }
 
   /** The model itself validates ordinary writes. Only custom input policies need a separate pass. */
   inputOverride(action: 'create' | 'update') {
@@ -67,15 +129,64 @@ export class Collection<M extends ResourceModel = ResourceModel> {
     }
     if (Object.hasOwn(options.schema.shape, 'tenantId')) throw new TypeError('A resource cannot declare tenantId')
     this.name = options.name
-    this.schema = options.schema
-    this.path = options.path ?? `/${this.name}`
-    if (typeof this.path !== 'string' || !/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(this.path)) {
+    const path = options.path ?? `/${this.name}`
+
+    if (typeof path !== 'string' || !/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)) {
       throw new TypeError('A collection path must contain only literal URL segments')
+    }
+
+    const { references = {} } = options
+
+    if (
+      !references ||
+      typeof references !== 'object' ||
+      (Object.getPrototypeOf(references) !== Object.prototype && Object.getPrototypeOf(references) !== null)
+    ) {
+      throw new TypeError('Expected references to be a map of fields to collections')
+    }
+    this.references = { ...references }
+    if (options.parent !== undefined) {
+      if (options.parent instanceof Collection) this.parent = options.parent
+      else {
+        this.parent = options.parent?.collection
+        this.#parentDelete = options.parent?.onDelete
+      }
+      if (!(this.parent instanceof Collection)) throw new TypeError('A parent must be a collection')
+    }
+    if (options.parentIdField !== undefined && !this.parent) throw new TypeError('parentIdField requires a parent')
+    this.path = path
+    this.schema = options.schema
+    if (this.parent) {
+      const { name } = this.parent
+      const field =
+        options.parentIdField === undefined
+          ? `${name.length > 1 ? name.replace(/s$/, '') : name}Id`
+          : options.parentIdField
+
+      if (
+        typeof field !== 'string' ||
+        !/^[a-zA-Z0-9_-]+$/.test(field) ||
+        ['id', 'createdAt', 'updatedAt', 'tenantId'].includes(field) ||
+        Object.hasOwn(Object.prototype, field) ||
+        this.parent.path.split('/').includes(`:${field}`)
+      ) {
+        throw new TypeError(`Invalid or repeated parent ID field for ${this.name}`)
+      }
+      this.parentIdField = field
+      this.path = `${this.parent.path}/:${field}${path}`
+      if (!Object.hasOwn(this.schema.shape, field)) {
+        const extended: z.ZodObject = this.schema.safeExtend({ [field]: z.uuid() })
+
+        this.schema = extended.meta(this.schema.meta() ?? {}) as M
+      }
     }
 
     const shape: z.ZodRawShape = this.schema.shape
     const fields = z.strictObject(shape)
-    const writable = fields.omit({ id: true, createdAt: true, updatedAt: true })
+    const managed: Record<string, true> = { id: true, createdAt: true, updatedAt: true }
+
+    if (this.parentIdField) managed[this.parentIdField] = true
+    const writable = fields.omit(managed)
     const output =
       options.outputValidator ?? (Object.hasOwn(shape, 'password') ? fields.omit({ password: true }) : fields)
 

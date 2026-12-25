@@ -6,6 +6,7 @@ import type { Datastore } from '../contract.ts'
 import { ConnectionError } from '#errors'
 import { getConfig } from '#services'
 import { enforceUnique, prepareRecords, SqliteGenericOperations } from './records.ts'
+import { enforceRelationships } from './relationships.ts'
 
 /** Retain the underlying failure for server diagnostics. */
 function connectionError(cause: unknown) {
@@ -39,6 +40,7 @@ export class SqliteDatastore implements Datastore {
 
     try {
       db.run('PRAGMA busy_timeout = 5000')
+      db.run('PRAGMA recursive_triggers = ON')
 
       try {
         db.run('PRAGMA journal_mode = WAL')
@@ -78,6 +80,11 @@ export class SqliteDatastore implements Datastore {
     this.#connection()
 
     return new SqliteGenericOperations(() => this.#recordConnection(), owner)
+  }
+
+  /** Install the relationship rules for all registered source collections together. */
+  readonly enforceRelationships: NonNullable<Datastore['enforceRelationships']> = async (collections) => {
+    enforceRelationships(this.#recordConnection(), collections)
   }
 
   /** Install persistent per-owner constraints on the shared collection. */

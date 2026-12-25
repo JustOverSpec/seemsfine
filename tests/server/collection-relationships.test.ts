@@ -1,0 +1,293 @@
+import { expect, test } from 'bun:test'
+import { z } from 'zod'
+
+import { Collection, FineServer } from 'seemsfine'
+import { createSqliteDatastore } from 'seemsfine/datastores'
+import { Resource } from 'seemsfine/models'
+
+const locations = new Collection({ name: 'locations', schema: Resource, path: '/sites' })
+
+test('nested collections take the parent ID from the path and preserve the application model', () => {
+  const Room = Resource.extend({ code: z.string() })
+    .refine((room) => room.code !== 'closed')
+    .meta({ constraints: { compoundUnique: [{ fields: ['locationId', 'code'] }] } })
+  const rooms = new Collection({ name: 'rooms', schema: Room, parent: locations, path: '/suites' })
+  const id = crypto.randomUUID()
+  const value = {
+    id,
+    locationId: id,
+    code: 'A',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+
+  expect(rooms.path).toBe('/sites/:locationId/suites')
+  expect(rooms.createInputValidator.parse({ code: 'A' })).toEqual({ code: 'A' })
+  expect(rooms.updateInputValidator.safeParse({ locationId: id }).success).toBe(false)
+  expect(rooms.schema.parse(value)).toEqual(value)
+  expect(rooms.outputValidator.parse(value)).toEqual(value)
+  expect(rooms.schema.safeParse({ ...value, code: 'closed' }).success).toBe(false)
+  expect(rooms.schema.meta()).toEqual(Room.meta())
+  expect(Room.shape).not.toHaveProperty('locationId')
+})
+
+const Booking = Resource.extend({
+  customerId: z.uuid(),
+  stylistId: z.uuid().nullish(),
+  notes: z.string(),
+  price: z.number(),
+})
+
+/** Startup must fail before any collection can be used. */
+async function rejectsStartup(collections: Collection[], reason: RegExp) {
+  const app = new FineServer()
+
+  for (const collection of collections) app.register(collection)
+
+  try {
+    await expect(app.open()).rejects.toThrow(reason)
+  } finally {
+    await app.close()
+  }
+}
+
+test('a parent and each reference must be the actual registered collection instance', async () => {
+  const other = new Collection({ name: 'locations', schema: Resource })
+
+  await rejectsStartup([new Collection({ name: 'rooms', schema: Resource, parent: locations }), other], /locations/)
+  await rejectsStartup(
+    [new Collection({ name: 'bookings', schema: Booking, references: { customerId: locations } }), other],
+    /locations/,
+  )
+})
+
+test('relationships require a declared UUID field and a valid deletion policy', async () => {
+  const invalid = [
+    // @ts-expect-error Unknown reference fields fail during type checking and at startup for JavaScript callers.
+    new Collection({ name: 'a', schema: Booking, references: { unknown: locations } }),
+    new Collection({ name: 'b', schema: Booking, references: { price: locations } }),
+    new Collection({ name: 'c', schema: Booking, references: { notes: locations } }),
+    new Collection({
+      name: 'd',
+      schema: Booking,
+      references: { customerId: { collection: locations, onDelete: 'setNull' } },
+    }),
+    // @ts-expect-error A reference needs a collection instance.
+    new Collection({ name: 'e', schema: Booking, references: { customerId: () => locations } }),
+    new Collection({
+      name: 'f',
+      schema: Booking,
+      // @ts-expect-error Unsupported deletion policy.
+      references: { customerId: { collection: locations, onDelete: 'ignore' } },
+    }),
+    // @ts-expect-error A parent cannot be cleared.
+    new Collection({ name: 'g', schema: Booking, parent: { collection: locations, onDelete: 'setNull' } }),
+    new Collection({ name: 'h', schema: Booking, parent: locations, parentIdField: 'stylistId' }),
+    new Collection({
+      name: 'i',
+      schema: Booking,
+      parent: locations,
+      parentIdField: 'customerId',
+      references: { customerId: locations },
+    }),
+  ]
+
+  for (const collection of invalid) await rejectsStartup([locations, collection], /relationship/i)
+})
+
+test('reserved or repeated parent parameters cannot obscure ownership in a nested route', () => {
+  const rooms = new Collection({ name: 'rooms', schema: Resource, parent: locations })
+
+  for (const parentIdField of ['locationId', 'id', 'createdAt', 'updatedAt', 'tenantId', '__proto__', 'room/id', '']) {
+    expect(() => new Collection({ name: 'beds', schema: Resource, parent: rooms, parentIdField })).toThrow(TypeError)
+  }
+  expect(() => new Collection({ name: 'beds', schema: Resource, parentIdField: 'roomId' })).toThrow(TypeError)
+  const single = new Collection({ name: 's', schema: Resource })
+
+  expect(new Collection({ name: 'beds', schema: Resource, parent: single }).path).toBe('/s/:sId/beds')
+})
+
+test('startup rejects a cycle even when each collection is registered', async () => {
+  const customers = new Collection({ name: 'customers', schema: Booking })
+  const bookings = new Collection({ name: 'bookings', schema: Booking, references: { customerId: customers } })
+
+  // Simulate a JavaScript caller constructing a cycle after both instances exist.
+  Object.assign(customers.references, { stylistId: bookings })
+  await rejectsStartup([bookings, customers], /cycle/i)
+})
+
+test('Multi resolves references within the request tenant regardless of registration order', () => {
+  const result = Bun.spawnSync(
+    [
+      process.execPath,
+      '--no-env-file',
+      '-e',
+      `
+    import assert from 'node:assert/strict'
+    import { z } from 'zod'
+    import { Collection, FineServer } from 'seemsfine'
+    import { Resource } from 'seemsfine/models'
+    const app = new FineServer({ resolveDomain: hostname => ({ hostname, tenantId: hostname.split('.')[0] }) })
+    const customers = new Collection({ name: 'customers', schema: Resource })
+    const bookings = new Collection({
+      name: 'bookings',
+      schema: Resource.extend({ customerId: z.uuid() }),
+      references: { customerId: customers },
+    })
+    const allow = { authorize: () => true }
+    const post = (path, body) => app.request('http://' + path, { method: 'POST', body: JSON.stringify(body) })
+
+    app.register(bookings, allow)
+    app.register(customers, allow)
+    await app.open()
+    try {
+      const { data } = await (await post('blue.seemsfine.localhost/customers', {})).json()
+      const booking = { customerId: data.id }
+
+      assert.equal((await post('green.seemsfine.localhost/bookings', booking)).status, 404)
+      assert.equal((await post('blue.seemsfine.localhost/bookings', booking)).status, 201)
+      const deleted = await app.request('http://blue.seemsfine.localhost/customers/' + data.id, { method: 'DELETE' })
+
+      assert.equal(deleted.status, 409)
+    } finally {
+      await app.close()
+    }
+  `,
+    ],
+    { env: { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_SQLITE_PATH: ':memory:' } },
+  )
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+})
+
+test('startup rejects a datastore that cannot enforce declared relationships', async () => {
+  const datastore = createSqliteDatastore(':memory:')
+  const { close, scope, enforceUnique, ping } = datastore
+  const app = new FineServer({ datastore: { close, scope, enforceUnique, ping } })
+
+  app.register(locations)
+  app.register(new Collection({ name: 'rooms', schema: Resource, parent: locations }))
+  try {
+    await expect(app.open()).rejects.toThrow(/cannot enforce relationships/)
+  } finally {
+    await app.close()
+    await datastore.close()
+  }
+})
+
+test('nested paths reserve their routes even when parameter names differ or the parent registers last', async () => {
+  const app = new FineServer()
+  const options = { parent: locations, path: '/rooms', schema: Resource }
+
+  app.register(new Collection({ ...options, name: 'rooms', parentIdField: 'siteId' }))
+  expect(() => app.register(new Collection({ ...options, name: 'suites' }))).toThrow(/already in use/)
+  expect(() => app.register(new Collection({ name: 'other', path: '/sites/42/rooms', schema: Resource }))).toThrow(
+    /already in use/,
+  )
+  app.register(locations)
+  try {
+    await app.open()
+  } finally {
+    await app.close()
+  }
+})
+
+test('setNull requires the reference field to accept null even after refinements', async () => {
+  const schema = Resource.extend({
+    stylistId: z
+      .uuid()
+      .nullable()
+      .refine((id) => id !== null),
+  })
+  const bookings = new Collection({
+    name: 'bookings',
+    schema,
+    references: { stylistId: { collection: locations, onDelete: 'setNull' } },
+  })
+
+  await rejectsStartup([locations, bookings], /setNull/)
+})
+
+test('invalid reference maps cannot silently remove constraints', () => {
+  for (const references of [null, [], () => locations, new Map()]) {
+    // @ts-expect-error JavaScript callers can pass values outside the supported declaration shape.
+    expect(() => new Collection({ name: 'rooms', schema: Booking, references })).toThrow(/references/)
+  }
+})
+
+test('a nested record follows its parent cascade and a separate nullable reference', async () => {
+  const app = new FineServer()
+  const stylists = new Collection({ name: 'stylists', schema: Resource })
+  const bookings = new Collection({
+    name: 'bookings',
+    parent: { collection: locations, onDelete: 'cascade' },
+    schema: Resource.extend({ stylistId: z.uuid().nullish() }),
+    references: { stylistId: { collection: stylists, onDelete: 'setNull' } },
+  })
+  const allow = { authorize: () => true }
+
+  app.register(bookings, allow)
+  app.register(locations, allow)
+  app.register(stylists, allow)
+
+  /** Create a record through the application and read its managed ID. */
+  async function post(path: string, body = {}) {
+    const response = await app.request(path, { method: 'POST', body: JSON.stringify(body) })
+
+    expect(response.status).toBe(201)
+
+    return z.object({ data: Resource }).parse(await response.json()).data.id
+  }
+
+  try {
+    await app.open()
+    const location = await post('/sites')
+    const stylistId = await post('/stylists')
+    const path = `/sites/${location}/bookings`
+    const id = await post(path, { stylistId })
+
+    expect((await app.request(`/stylists/${stylistId}`, { method: 'DELETE' })).status).toBe(204)
+    expect(await (await app.request(`${path}/${id}`)).json()).toMatchObject({ data: { id, stylistId: null } })
+    expect((await app.request(`/sites/${location}`, { method: 'DELETE' })).status).toBe(204)
+    expect(await app.datastore.scope({ solo: true }).get('bookings', id)).toBeNull()
+  } finally {
+    await app.close()
+  }
+})
+
+test.each([z.uuidv7(), z.string().uuid({ version: 'v5' })])(
+  'startup rejects relationship fields that cannot hold the managed UUID version',
+  async (field) => {
+    const schema = Resource.extend({ siteId: field })
+    const rooms = new Collection({ name: 'rooms', schema, parent: locations, parentIdField: 'siteId' })
+    const bookings = new Collection({
+      name: 'bookings',
+      schema: Resource.extend({ siteId: field.nullish() }),
+      references: { siteId: locations },
+    })
+
+    await rejectsStartup([locations, bookings], /siteId.*UUID/)
+    await rejectsStartup([locations, rooms], /siteId.*UUID/)
+  },
+)
+
+test('version 4 UUIDs are valid for parents and nullable references', async () => {
+  const app = new FineServer()
+  const rooms = new Collection({
+    name: 'rooms',
+    parent: locations,
+    schema: Resource.extend({
+      locationId: z.uuidv4(),
+      otherId: z.string().uuid({ version: 'v4' }).nullish(),
+    }),
+    references: { otherId: locations },
+  })
+
+  app.register(locations)
+  app.register(rooms)
+  try {
+    await app.open()
+  } finally {
+    await app.close()
+  }
+})

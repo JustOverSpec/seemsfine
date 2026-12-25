@@ -68,7 +68,26 @@ export interface GenericOperations {
   delete(collection: string, id: string): Promise<boolean>
 }
 
+/** A resolved link from a record field to an ID in another collection under the same owner. */
+export const Relationship = z
+  .strictObject({
+    field: z.string().refine((field) => !['id', 'createdAt', 'updatedAt', 'tenantId'].includes(field)),
+    target: z.string(),
+    onDelete: z.enum(['restrict', 'cascade', 'setNull']),
+    required: z.boolean(),
+    nullable: z.boolean(),
+    parent: z.boolean(),
+  })
+  .refine(
+    (rule) => (!rule.parent || (rule.required && !rule.nullable)) && (rule.onDelete !== 'setNull' || rule.nullable),
+  )
+
+export type Relationship = z.infer<typeof Relationship>
+
 export interface Datastore {
+  /** Replace the listed collections' outgoing relationships together, validating existing records first. */
+  enforceRelationships?(collections: ReadonlyMap<string, readonly Relationship[]>): Promise<void>
+
   /** Bind record operations to one explicit owner for the lifetime of this handle. */
   scope(owner: DatastoreScope): GenericOperations
 

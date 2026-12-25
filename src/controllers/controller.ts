@@ -1,7 +1,7 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
-import type { DatastoreScope } from '#datastores'
+import type { DatastoreScope, GenericOperations } from '#datastores'
 import type { Domain, RequestContext } from '#middleware'
 import type { QueryParams } from '#models'
 import type { Collection, ResourceModel } from '#server'
@@ -14,8 +14,8 @@ import { listPage } from '#web'
 type ControllerContext<D extends Domain> = RequestContext | RequestContext<D>
 
 /** An unrepresentable ID can never match a record. Keep the datastore's binding errors out of the API. */
-function recordId(id: string) {
-  if (!DatastoreRecord.safeParse({ id }).success) throw new RecordNotFoundError()
+function recordId(id: string | undefined) {
+  if (!id || !DatastoreRecord.safeParse({ id }).success) throw new RecordNotFoundError()
 
   return id
 }
@@ -63,11 +63,35 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     return c.var.getDatastore().scope(Controller.scope(c))
   }
 
+  /** Check every ancestor against its path segment within the same tenant. Only the immediate link is stored. */
+  async #parent<D extends Domain>(c: ControllerContext<D>, operations: GenericOperations) {
+    let link: { field: string; value: string } | undefined
+    let child: Collection = this.collection
+
+    while (child.parent && child.parentIdField) {
+      const id = recordId(c.req.param(child.parentIdField))
+      const parent = await operations.get(child.parent.name, id)
+      const ancestor = child.parent.parentIdField
+
+      if (!parent || (ancestor && parent[ancestor] !== c.req.param(ancestor))) throw new RecordNotFoundError()
+      link ??= { field: child.parentIdField, value: id }
+      child = child.parent
+    }
+
+    return link
+  }
+
   /** Validate and store a resource with server-managed fields. */
   async create<D extends Domain>(c: ControllerContext<D>, input: unknown) {
     const operations = this.#operations(c)
     const now = new Date().toISOString()
-    const managed = { id: crypto.randomUUID(), createdAt: now, updatedAt: now }
+    const parent = await this.#parent(c, operations)
+    const managed = {
+      id: crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+      ...(parent && { [parent.field]: parent.value }),
+    }
     const { record } = await this.#parse(input, managed)
 
     await operations.create(this.collection.name, record)
@@ -75,18 +99,29 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     return record as z.output<M>
   }
 
+  /** Hide records whose parent does not match the URL, even if the tenant owns both parents. */
+  async #stored<D extends Domain>(c: ControllerContext<D>, operations: GenericOperations, id: string) {
+    const parent = await this.#parent(c, operations)
+    const stored = await operations.get(this.collection.name, recordId(id))
+
+    if (!stored || (parent && stored[parent.field] !== parent.value)) throw new RecordNotFoundError()
+
+    return stored
+  }
+
   /** Return a resource owned by the current domain. */
   async get<D extends Domain>(c: ControllerContext<D>, id: string) {
-    const stored = await this.#operations(c).get(this.collection.name, recordId(id))
-
-    if (!stored) throw new RecordNotFoundError()
-
-    return this.#fields(stored)
+    return this.#fields(await this.#stored(c, this.#operations(c), id))
   }
 
   /** Return the requested records and their total before pagination. */
   async list<D extends Domain>(c: ControllerContext<D>, query: QueryParams) {
-    const { records, total } = await this.#operations(c).list(this.collection.name, listPage(query))
+    const operations = this.#operations(c)
+    const parent = await this.#parent(c, operations)
+    const page = listPage(query)
+
+    if (parent) page.filters = [...query.filters, parent]
+    const { records, total } = await operations.list(this.collection.name, page)
 
     return { records: records.map((record) => this.#fields(record)), total }
   }
@@ -97,9 +132,7 @@ export class Controller<M extends ResourceModel = ResourceModel> {
    */
   async update<D extends Domain>(c: ControllerContext<D>, id: string, input: unknown) {
     const operations = this.#operations(c)
-    const stored = await operations.get(this.collection.name, recordId(id))
-
-    if (!stored) throw new RecordNotFoundError()
+    const stored = await this.#stored(c, operations, id)
 
     const managed = { id, createdAt: stored.createdAt, updatedAt: new Date().toISOString() }
     const previous = structuredClone(this.#fields(stored))
@@ -120,7 +153,10 @@ export class Controller<M extends ResourceModel = ResourceModel> {
 
   /** Delete a resource in the current domain. */
   async delete<D extends Domain>(c: ControllerContext<D>, id: string) {
-    const deleted = await this.#operations(c).delete(this.collection.name, recordId(id))
+    const operations = this.#operations(c)
+
+    if (this.collection.parent) await this.#stored(c, operations, id)
+    const deleted = await operations.delete(this.collection.name, recordId(id))
 
     if (!deleted) throw new RecordNotFoundError()
   }
@@ -139,7 +175,11 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     const fields = Object.keys(input)
 
     for (const field of fields) {
-      if (Object.hasOwn(managed, field) || !Object.hasOwn(this.collection.schema.shape, field)) {
+      if (
+        Object.hasOwn(managed, field) ||
+        field === this.collection.parentIdField ||
+        !Object.hasOwn(this.collection.schema.shape, field)
+      ) {
         throw new InputValidationError(422, 'validation error', { path: [field] })
       }
     }

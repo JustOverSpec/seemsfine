@@ -4,11 +4,11 @@ import { every } from 'hono/combine'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
-import type { Datastore } from '#datastores'
+import type { Datastore, Relationship } from '#datastores'
 import type { Domain, DomainResolver, RequestContext, ServerEnv } from '#middleware'
 import type { ComparableFields } from '#web'
 import type { Logger } from '../logging/logger.ts'
-import type { Collection, ResourceModel } from './collection.ts'
+import type { Collection } from './collection.ts'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
 import { ensureConstraints } from '#datastores/constraints'
@@ -51,7 +51,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
   readonly config = getConfig()
   readonly #supplied?: Datastore
   readonly #resolveDomain?: DomainResolver<D>
-  readonly #resources = new Map<string, ResourceModel>()
+  readonly #collections = new Map<string, Collection>()
   #servicesReady?: ServerServices
   #opening?: Promise<ServerServices>
   #closing?: Promise<void>
@@ -78,26 +78,30 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
     })
   }
 
-  /** Mount the collection's HTTP routes and record its schema for constraint discovery at startup. */
+  /** Mount the collection's routes and retain its identity for relationship checks at startup. */
   register(collection: Collection, { authorize }: RegistrationOptions<D> = {}): void {
     if (this.#opening || this.#closing) throw new Error('Register collections before calling app.open()')
     let comparable: ComparableFields | undefined
     const { name, schema, path, controller } = collection
     const item = `${path}/:id` as const
 
-    if (this.#resources.has(name)) throw new TypeError(`Collection ${name} is already registered`)
+    if (this.#collections.has(name)) throw new TypeError(`Collection ${name} is already registered`)
 
-    // Both the collection and every ID below it own a GET route.
-    const parent = path.slice(0, path.lastIndexOf('/'))
+    // Both list and item paths must be distinct. A parameter can match any literal or another parameter.
+    const paths = [path.split('/'), item.split('/')]
 
     for (const route of this.routes) {
       if (route.method !== 'GET') continue
-      if (
-        route.path === path ||
-        route.path === `${parent}/:id` ||
-        route.path.slice(0, route.path.lastIndexOf('/')) === path
-      ) {
-        throw new TypeError(`Collection path ${path} is already in use`)
+      const existing = route.path.split('/')
+
+      for (const parts of paths) {
+        if (
+          parts.length === existing.length &&
+          parts.every(
+            (part, index) => part === existing[index] || part.startsWith(':') || existing[index]?.startsWith(':'),
+          )
+        )
+          throw new TypeError(`Collection path ${path} is already in use`)
       }
     }
 
@@ -149,7 +153,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
 
       return c.body(null, 204)
     })
-    this.#resources.set(name, schema)
+    this.#collections.set(name, collection)
   }
 
   /** Read the configured listen address when the runtime needs it. */
@@ -198,6 +202,35 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
     }
   }
 
+  /** Check the entire graph before sending any constraint changes to the datastore. */
+  async #relationships() {
+    const graph = new Map<string, Relationship[]>()
+    const visiting = new Set<string>()
+
+    /** Complete shared dependencies once and reject any edge back to the current path. */
+    const visit = async (collection: Collection): Promise<void> => {
+      const { name } = collection
+
+      if (graph.has(name)) return
+      if (visiting.has(name)) throw new TypeError(`Relationship cycle at ${name}`)
+      visiting.add(name)
+      const rules = await collection.relationships(this.#collections)
+
+      for (const rule of rules) {
+        const target = this.#collections.get(rule.target)
+
+        if (target) await visit(target)
+      }
+
+      visiting.delete(name)
+      graph.set(name, rules)
+    }
+
+    for (const collection of this.#collections.values()) await visit(collection)
+
+    return graph
+  }
+
   /** Prepare middleware and resource constraints before publishing the connection. */
   async #initialize(): Promise<ServerServices> {
     if (this.#closing) await this.#closing
@@ -214,7 +247,17 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
     const datastore = this.#supplied ?? (await openDatastore())
 
     try {
-      await ensureConstraints(datastore, this.#resources)
+      const relationships = await this.#relationships()
+      const resources = new Map<string, z.ZodObject>()
+
+      if (!datastore.enforceRelationships && Array.from(relationships.values()).some((rules) => rules.length)) {
+        throw new TypeError('The datastore cannot enforce relationships')
+      }
+
+      for (const [name, collection] of this.#collections) resources.set(name, collection.schema)
+
+      await ensureConstraints(datastore, resources)
+      if (relationships.size) await datastore.enforceRelationships?.(relationships)
     } catch (error) {
       if (!this.#supplied) await datastore.close()
       throw error

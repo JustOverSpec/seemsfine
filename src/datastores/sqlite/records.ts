@@ -3,12 +3,18 @@ import { SQLiteError } from 'bun:sqlite'
 
 import type { UniqueConstraint } from '#models'
 import type { DatastoreScope, GenericOperations } from '../contract.ts'
-import { InputValidationError, QueryError, UniqueViolationError } from '#errors'
+import {
+  ConstraintViolationError,
+  InputValidationError,
+  QueryError,
+  RecordNotFoundError,
+  UniqueViolationError,
+} from '#errors'
 import { validateUnique } from '../constraints.ts'
 import { DatastoreRecord, ListPage } from '../contract.ts'
 
 /** Reject identifiers that cannot be round-tripped through SQLite text bindings. */
-function identifier(value: string) {
+export function identifier(value: string) {
   if (typeof value !== 'string' || !value.trim() || value.includes('\0') || !value.isWellFormed()) {
     throw new TypeError('Expected a nonblank, well-formed identifier without NUL')
   }
@@ -27,7 +33,7 @@ function ownerKey(scope: DatastoreScope) {
 }
 
 /** A quoted path treats dots, brackets and quotes as part of one literal top-level field. */
-function fieldPath(field: string) {
+export function fieldPath(field: string) {
   return `$.${JSON.stringify(field)}`
 }
 
@@ -77,22 +83,26 @@ export function prepareRecords(db: Database) {
 // Hex preserves case in SQLite's case-insensitive index names and keeps arbitrary names out of SQL.
 const uniquePrefix = 'fine_unique_'
 
-/** Encode each name separately so a prefix selects the indexes for exactly one collection. */
-function encodeName(name: string) {
+/** Encode each name separately so a prefix selects the indexes or triggers for exactly one collection. */
+export function encodeName(name: string) {
   return Buffer.from(JSON.stringify(name)).toString('hex')
 }
 
-/** Index definitions cannot bind parameters. Quote each literal, including the JSON field path. */
-function sqlText(text: string) {
+/** Index and trigger definitions cannot bind parameters. Quote each literal, including the JSON field path. */
+export function sqlText(text: string) {
   return `'${text.replaceAll("'", "''")}'`
 }
 
-/** Translate conflicts on the primary key or a named expression index into the public conflict detail. */
-function query<T>(operation: () => T): T {
+/** Map SQLite and relationship trigger failures to public errors without exposing stored values. */
+export function query<T>(operation: () => T): T {
   try {
     return operation()
   } catch (error) {
     if (error instanceof SQLiteError) {
+      if (error.code === 'SQLITE_CONSTRAINT_TRIGGER' && error.message === 'fine_missing_target')
+        throw new RecordNotFoundError()
+      if (error.code === 'SQLITE_CONSTRAINT_TRIGGER' && error.message === 'fine_relationship_conflict')
+        throw new ConstraintViolationError(409, 'relationship conflict')
       if (error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY')
         throw new UniqueViolationError(409, 'uniqueness violation', 'id')
 
