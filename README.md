@@ -1,9 +1,5 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-horizontal-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/logo-horizontal-light.svg">
-    <img src="docs/logo-horizontal-light.svg" width="420" alt="SeemsFine">
-  </picture>
+  <a href="docs/logo-horizontal-light.svg#gh-light-mode-only"><img src="docs/logo-horizontal-light.svg#gh-light-mode-only" width="420" alt="SeemsFine"></a><a href="docs/logo-horizontal-dark.svg#gh-dark-mode-only"><img src="docs/logo-horizontal-dark.svg#gh-dark-mode-only" width="420" alt="SeemsFine"></a>
 </h1>
 
 <div align="center">
