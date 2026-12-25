@@ -44,6 +44,10 @@ Export the schema and its inferred type under the same name, as in [the Order ex
 
 The [persistence example](examples/07-model-persistence.ts) registers a collection with `app.register()` and uses `app.request()` for in-process writes. Its policy allows every action for a local Solo demo only.
 
+### Collection atomicity (deferred)
+
+Defer implementation until a datastore adapter can support it. Collections will default to `atomic: false`. With `atomic: true`, each controller call to `create`, `update` or `delete` will run in one transaction. Datastore operations within the call will join automatically. The adapter will manage connections, pooling, transactions and isolation. Preventing conflicting bookings requires appropriate isolation or constraints beyond rollback. If the adapter lacks support, reject the opt-in at startup. SQLite will retain its existing integrity checks without initially supporting this option. The first version will exclude nested transactions and automatic retries.
+
 ### Collection HTTP contract
 
 Use JSON:API as a design reference. SeemsFine has one `application/json` contract and does not claim JSON:API compliance. Keep request parsing and response formatting in `src/web/`. Controllers and datastores work with plain records.
