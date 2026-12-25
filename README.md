@@ -168,7 +168,7 @@ Use `include=location,stylist` on a single-record or list GET to expand parents 
 Here's how the calendar requests one appointment from the [location’s bookings](#parents-and-references). IDs are abbreviated.
 
 ```http
-GET /locations/{locationId}/bookings/{id}?fields=startsAt&include=stylist
+GET /locations/{locationId}/bookings/{id}?fields=startsAt&include=stylist&fields[stylist]=name
 ```
 
 ```json
@@ -176,12 +176,7 @@ GET /locations/{locationId}/bookings/{id}?fields=startsAt&include=stylist
   "data": {
     "id": "b1",
     "startsAt": "2030-01-04T10:00:00Z",
-    "stylist": {
-      "id": "s1",
-      "name": "Sarah",
-      "createdAt": "2029-10-04T09:00:00Z",
-      "updatedAt": "2029-10-04T09:00:00Z"
-    }
+    "stylist": { "id": "s1", "name": "Sarah" }
   }
 }
 ```
@@ -194,9 +189,11 @@ By default, `stylistId` becomes `stylist`. Use `{ collection: stylists, as: 'art
 
 In a [JSON:API compound document](https://jsonapi.org/format/1.1/#document-compound-documents), ten bookings with Sarah can share one stylist record in the top-level `included` array. The client matches each relationship to that record by `type` and `id`. That's useful for a shared cache. Inline inclusion repeats Sarah's details in each booking. We accept that extra data so you can pass a single booking to a component without also passing a lookup table.
 
-[JSON:API sparse fieldsets](https://jsonapi.org/format/1.1/#fetching-sparse-fieldsets) select fields by resource type, including relationship fields. If `author` and `editor` both point to `users`, one `fields[users]` selection applies to both. SeemsFine currently rejects relationship fieldsets with `422`. We plan to let you request both names and only the author's email with `include=author,editor&fields[author]=name,email&fields[editor]=name`.
+[JSON:API sparse fieldsets](https://jsonapi.org/format/1.1/#fetching-sparse-fieldsets) select fields by resource type, including relationship fields. If `author` and `editor` both point to `users`, one `fields[users]` selection applies to both. SeemsFine selects fields by relationship name. Request both names and only the author's email with `include=author,editor&fields[author]=name,email&fields[editor]=name`.
 
-See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract) for current behavior and the planned query rules.
+Use the same name in `include` and `fields[...]`, including any `as` override. Omit the relationship fieldset for all permitted fields or use `fields[stylist]=` for just the ID if visible. A fieldset for a relationship you didn't include returns `422`.
+
+See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract) for the full query rules.
 
 ## Design principles
 

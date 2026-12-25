@@ -57,7 +57,9 @@ Use JSON:API as a design reference. SeemsFine has one `application/json` contrac
 
 - Select top-level fields on a single record or list with `fields=startsAt,status`. Omit `fields` for all permitted fields. Always retain `id` when permitted. An empty `fields=` selects only that ID.
 - Apply field selection after output validation. Allow filtering and sorting on permitted fields even if the fieldset omits them.
-- Return `422` for repeated `fields` parameters, empty names in a comma-separated list and unknown or disallowed fields. Treat hidden and unknown fields alike. Reject `fields[relationship]` until relationship fieldsets are supported.
+- Return `422` for repeated `fields` parameters, empty names in a comma-separated list and unknown or disallowed fields. Treat hidden and unknown fields alike.
+- Apply the same rules independently to each included parent or reference with `fields[stylist]=name`. Use the relationship name from `include`, including any `as` override. Reject malformed selectors and selectors for relationships absent from `include` with `422`.
+- Validate each fieldset against the target's output validator before lookup, even for empty lists and null links. Select fields per relationship after the shared authorized read.
 
 #### GET inclusion
 
@@ -71,7 +73,7 @@ These rules apply to the single-record and list responses. See [why we chose inl
 - Return `422` for repeated `include` parameters, malformed paths and unknown, hidden or replaced links. Treat `include=` as no expansion.
 - Custom datastores must implement `GenericOperations.getMany(collection, ids)` and return a map of found records keyed by ID within the current owner scope.
 
-Independent selection for each expansion (for example `fields[stylist]=name`), nested inclusion and normalized responses are deferred. OpenAPI will describe the same HTTP contract for tools and agents.
+Nested inclusion and normalized responses are deferred. OpenAPI will describe the same HTTP contract for tools and agents.
 
 ### Dependencies and responsibilities
 

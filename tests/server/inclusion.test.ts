@@ -44,6 +44,9 @@ test('a single booking expands an authorized stylist independently of primary fi
   expect(await (await app.request(`${path}?fields=&include=stylist`)).json()).toEqual({
     data: { id: booking.id, stylist },
   })
+  expect(await (await app.request(`${path}?fields=&include=stylist&fields[stylist]=name`)).json()).toEqual({
+    data: { id: booking.id, stylist: { id: stylist.id, name: 'Sarah' } },
+  })
   expect(await (await app.request(path)).json()).toEqual({ data: booking })
 })
 
@@ -66,15 +69,53 @@ test('a list includes a parent and an optional aliased reference and preserves t
   const booking = await create(app, path, { stylistId: artist.id })
   const cancelled = await create(app, path, { stylistId: null })
   const waiting = await create(app, path, {})
-  const page = JsonApiListResponse.parse(await (await app.request(`${path}?include=site,artist&page[size]=1`)).json())
+  const query = 'include=site,artist&fields[site]=&fields[artist]=name&page[size]=1'
+  const page = JsonApiListResponse.parse(await (await app.request(`${path}?${query}`)).json())
 
-  expect(page.data).toEqual([{ ...booking, site, artist }])
+  expect(page.data).toEqual([{ ...booking, site: { id: site.id }, artist: { id: artist.id, name: 'Sarah' } }])
   const next = JsonApiListResponse.parse(await (await app.request(z.string().parse(page.links.next))).json())
 
-  expect(next.data).toEqual([{ ...cancelled, site, artist: null }])
+  expect(next.data).toEqual([{ ...cancelled, site: { id: site.id }, artist: null }])
   expect(JsonApiListResponse.parse(await (await app.request(z.string().parse(next.links.next))).json()).data).toEqual([
-    { ...waiting, site, artist: null },
+    { ...waiting, site: { id: site.id }, artist: null },
   ])
+})
+
+test('relationship fieldsets require an included alias and permitted target fields before lookup', async () => {
+  const app = new FineServer()
+  const stylists = new Collection({ name: 'stylists', schema: Stylist })
+  const bookings = new Collection({
+    name: 'bookings',
+    schema: Booking,
+    references: { stylistId: { collection: stylists, as: 'artist' } },
+  })
+
+  app.register(stylists, allow)
+  app.register(bookings, allow)
+  await open(app)
+
+  for (const path of ['/bookings', '/bookings/missing']) {
+    for (const query of [
+      'fields[artist]=name',
+      'include=&fields[artist]=name',
+      'include=artist&fields[stylist]=name',
+      'include=artist&fields[artist][other]=name',
+      'include=artist&fields[artist=name',
+      'include=artist&fields[]=name',
+      'include=artist&fields[artist]=&fields[artist]=name',
+    ]) {
+      expect((await app.request(`${path}?${query}`)).status, query).toBe(422)
+    }
+
+    for (const field of ['password', 'unknown', 'name,,id', 'stylistId']) {
+      const response = await app.request(`${path}?include=artist&fields[artist]=${field}`)
+
+      expect(response.status).toBe(422)
+      expect(await response.json()).toEqual({
+        errors: [{ status: 422, title: 'invalid fieldset', detail: 'fields[artist]' }],
+      })
+    }
+  }
 })
 
 test('include validates before lookup and treats hidden or replaced IDs like unknown relationships', async () => {
@@ -146,7 +187,7 @@ test('a denied target read rejects the entire request, including empty lists and
   const stylist = await create(app, '/stylists', { name: 'Sarah' })
 
   await create(app, '/bookings', { stylistId: stylist.id })
-  expect((await app.request('/bookings?include=stylist')).status).toBe(403)
+  expect((await app.request('/bookings?include=stylist&fields[stylist]=')).status).toBe(403)
 })
 
 test('multiple links batch each target once and run its custom GET and output policy once per distinct ID', async () => {
@@ -208,14 +249,14 @@ test('multiple links batch each target once and run its custom GET and output po
 
   await records.create('people', { id: alice, name: 'Alice' })
   await records.create('people', { id: bob, name: 'Bob' })
-  await create(app, '/shifts', { staffId: alice, leadId: bob })
-  await create(app, '/shifts', { staffId: bob, leadId: bob })
-  const response = await app.request('/shifts?include=staff,lead')
+  const first = await create(app, '/shifts', { staffId: alice, leadId: bob })
+  const second = await create(app, '/shifts', { staffId: bob, leadId: bob })
+  const response = await app.request('/shifts?include=staff,lead&fields[staff]=name&fields[lead]=')
 
   expect(response.status).toBe(200)
-  expect(JsonApiListResponse.parse(await response.json()).data).toMatchObject([
-    { staff: { name: 'Alice!?' }, lead: { name: 'Bob!?' } },
-    { staff: { name: 'Bob!?' }, lead: { name: 'Bob!?' } },
+  expect(JsonApiListResponse.parse(await response.json()).data).toEqual([
+    { ...first, staff: { name: 'Alice!?' }, lead: {} },
+    { ...second, staff: { name: 'Bob!?' }, lead: {} },
   ])
   expect(calls).toEqual(['people:2'])
   expect(reads.sort()).toEqual([alice, bob].sort())

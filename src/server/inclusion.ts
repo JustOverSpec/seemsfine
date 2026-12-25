@@ -8,6 +8,7 @@ import type { Collection } from './collection.ts'
 import type { FineServer, RegistrationOptions } from './server.ts'
 import { OutputValidationError, RecordNotFoundError } from '#errors'
 import { JsonApiResponse } from '#models'
+import { selectFields } from '#web'
 import { Controller, readIncluded } from '../controllers/controller.ts'
 
 type Data = Record<string, unknown>
@@ -110,7 +111,7 @@ export class Inclusion<D extends Domain> {
   async expand(
     app: FineServer<D>,
     c: RequestContext<D>,
-    includes: Collection['inclusions'],
+    includes: ReadonlyMap<string, { field: string; target: Collection; fields?: ReadonlySet<string> }>,
     outputs: Data[],
     records: Data[],
   ) {
@@ -150,10 +151,11 @@ export class Inclusion<D extends Domain> {
 
         if (!record) throw new OutputValidationError()
 
-        for (const [name, { field }] of links) {
+        for (const [name, { field, fields }] of links) {
           const id = output[field]
+          const item = typeof id === 'string' ? related.get(id) : undefined
 
-          record[name] = typeof id === 'string' ? related.get(id) : null
+          record[name] = item ? selectFields(item, fields) : null
         }
       }
     }

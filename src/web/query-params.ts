@@ -64,43 +64,48 @@ function filterValue(type: 'string' | 'number' | 'boolean', text: string) {
 }
 
 /** Parse one level of named relationships before the controller reads any primary records. */
-export function readIncludes<T>(query: URLSearchParams, available: ReadonlyMap<string, T>) {
+export function readIncludes<T extends { target: { outputValidator: z.ZodObject } }>(
+  query: URLSearchParams,
+  available: ReadonlyMap<string, T>,
+) {
   const names = query.getAll('include')
 
   if (names.length > 1) throw new InputValidationError(422, 'repeated query parameter', 'include')
 
-  for (const name of query.keys()) {
-    if (name.startsWith('include[')) throw new InputValidationError(422, 'unsupported query parameter', name)
-  }
-  const requested = new Map<string, T>()
+  const requested = new Map<string, T & { fields?: Set<string> }>()
 
   for (const name of names[0] ? names[0].split(',') : []) {
     const link = available.get(name)
 
     if (!link) throw new InputValidationError(422, 'unknown relationship', 'include')
-    requested.set(name, link)
+    requested.set(name, { ...link })
+  }
+
+  for (const name of query.keys()) {
+    if (name.startsWith('include[')) throw new InputValidationError(422, 'unsupported query parameter', name)
+    if (!name.startsWith('fields[')) continue
+    const alias = /^fields\[(.+)\]$/.exec(name)?.[1] ?? ''
+    const link = requested.get(alias)
+
+    if (!link) throw new InputValidationError(422, 'unsupported query parameter', name)
+    link.fields = readFieldset(query, link.target.outputValidator, name)
   }
 
   return requested
 }
 
 /** An absent fieldset keeps the full response. An empty one keeps only the ID. */
-export function readFieldset(query: URLSearchParams, output: z.ZodObject) {
-  let text: string | undefined
+export function readFieldset(query: URLSearchParams, output: z.ZodObject, name = 'fields') {
+  const values = query.getAll(name)
+  const text = values[0]
 
-  for (const [name, value] of query) {
-    if (name.startsWith('fields[')) throw new InputValidationError(422, 'unsupported query parameter', name)
-    if (name !== 'fields') continue
-    if (text !== undefined) throw new InputValidationError(422, 'repeated query parameter', name)
-    text = value
-  }
-
+  if (values.length > 1) throw new InputValidationError(422, 'repeated query parameter', name)
   if (text === undefined) return undefined
 
   const fields = new Set(text ? text.split(',') : [])
 
   for (const field of fields) {
-    if (!field || !Object.hasOwn(output.shape, field)) throw new InputValidationError(422, 'invalid fieldset', 'fields')
+    if (!field || !Object.hasOwn(output.shape, field)) throw new InputValidationError(422, 'invalid fieldset', name)
   }
   if (Object.hasOwn(output.shape, 'id')) fields.add('id')
 
