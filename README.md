@@ -1,8 +1,8 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark-transparent.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/logo-light-transparent.png">
-    <img src="docs/logo-light-transparent.png" width="220" height="220" alt="SeemsFine">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark-transparent.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo-light-transparent.svg">
+    <img src="docs/logo-light-transparent.svg" width="220" height="220" alt="SeemsFine">
   </picture>
 </h1>
 
