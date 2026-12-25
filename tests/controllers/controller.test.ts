@@ -5,14 +5,14 @@ import type { Domain, RequestContext } from 'seemsfine'
 import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
 import { SqliteDatastore } from 'seemsfine/datastores'
-import { JsonApiResponse, Resource } from 'seemsfine/models'
+import { JsonApiResponse, NamedResource } from 'seemsfine/models'
 
 import { Order } from '../../examples/06-data-models.ts'
 
 let datastore: SqliteDatastore
 let app: FineServer
 const allow = { authorize: () => true }
-const Account = Resource.extend({
+const Account = NamedResource.extend({
   password: z.string(),
   email: z.email(),
 })
@@ -185,7 +185,7 @@ test('nested output projections preserve transforms and wrapper refinements', as
     secret: z.string(),
   })
   const visible = profile.omit({ secret: true })
-  const schema = Resource.extend({
+  const schema = NamedResource.extend({
     primary: profile.optional(),
     secondary: profile.nullable(),
     others: z.array(profile),

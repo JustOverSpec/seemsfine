@@ -7,21 +7,6 @@ export const Resource = z.object({
     .meta({
       example: '123e4567-e89b-12d3-a456-426614174000',
     }),
-  name: z.string()
-    .min(2)
-    .max(64)
-    .describe('The name of the object')
-    .meta({
-      example: 'Acme Widgets',
-    }),
-  description: z.string()
-    .min(1)
-    .max(128)
-    .nullish()
-    .describe('The description of the object')
-    .meta({
-      example: 'A widget company',
-    }),
   createdAt: z.iso.datetime()
     .describe('The date and time the object was created')
     .meta({
@@ -37,3 +22,24 @@ export const Resource = z.object({
 })
 
 export type Resource = z.infer<typeof Resource>
+
+// biome-ignore format: Keep each validation step and its metadata on separate lines.
+export const NamedResource = Resource.extend({
+  name: z.string()
+    .min(2)
+    .max(64)
+    .describe('The name of the object')
+    .meta({
+      example: 'Acme Widgets',
+    }),
+  description: z.string()
+    .min(1)
+    .max(128)
+    .nullish()
+    .describe('The description of the object')
+    .meta({
+      example: 'A widget company',
+    }),
+})
+
+export type NamedResource = z.infer<typeof NamedResource>
