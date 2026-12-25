@@ -153,11 +153,37 @@ Both forms accept `name`, `caseSensitive` and `where`. Use `unique: true` for th
 
 ### What goes over the wire?
 
-SeemsFine borrows conventions from JSON:API and keeps the records themselves flat. To move a booking, send `{"startsAt":"2030-01-04T10:00:00Z"}` as the JSON body of `PATCH /bookings/{id}`. You'll get the updated booking in `data`.
+SeemsFine borrows `data`, `errors`, sorting and pagination links from JSON:API. To list appointments in order of start time, request `GET /bookings?filter[status]=booked&sort=startsAt`. Follow `links.next` until it's `null`.
 
-To list appointments in order of start time, request `GET /bookings?filter[status]=booked&sort=startsAt`. Follow `links.next` until it's `null`.
+We use `application/json` and keep fields alongside `id`. Clients can send writable fields directly in a `POST` or `PATCH` body without wrapping them in a resource document. To move an appointment, send `{"startsAt":"2030-01-04T10:00:00Z"}` to `PATCH /bookings/{id}`. You'll get the updated booking in `data`.
 
-We plan to support field selection, related records and OpenAPI generation. See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract) for what works today.
+A strict [JSON:API 1.1](https://jsonapi.org/format/1.1/) client needs an adapter. It expects `application/vnd.api+json`, resource identifiers with `type` and `id`, and an `attributes` object for ordinary fields. SeemsFine also returns a numeric error `status` where JSON:API uses a string.
+
+### Why we plan to include related records inline
+
+**Planned for GET requests.** Today a booking can store a stylist's ID. We want a calendar component to be able to read `booking.stylist.name` without fetching the stylist separately or looking up the ID in another part of the response.
+
+Here's how the calendar would request one appointment from the [location’s bookings](#parents-and-references). IDs are abbreviated.
+
+```http
+GET /locations/{locationId}/bookings/{id}?fields=startsAt&include=stylist&fields[stylist]=name
+```
+
+```json
+{
+  "data": {
+    "id": "b1",
+    "startsAt": "2030-01-04T10:00:00Z",
+    "stylist": { "id": "s1", "name": "Sarah" }
+  }
+}
+```
+
+In a [JSON:API compound document](https://jsonapi.org/format/1.1/#document-compound-documents), ten bookings with Sarah can share one stylist record in the top-level `included` array. The client matches each relationship to that record by `type` and `id`. That's useful for a shared cache. Inline inclusion repeats Sarah's details in each booking. We accept that extra data so you can pass a single booking to a component without also passing a lookup table.
+
+[JSON:API sparse fieldsets](https://jsonapi.org/format/1.1/#fetching-sparse-fieldsets) select fields by resource type, including relationship fields. If `author` and `editor` both point to `users`, one `fields[users]` selection applies to both. SeemsFine will let you request both names and only the author's email with `include=author,editor&fields[author]=name,email&fields[editor]=name`.
+
+See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract) for current behavior and the planned query rules.
 
 ## Design principles
 

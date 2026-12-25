@@ -53,7 +53,17 @@ Use JSON:API as a design reference. SeemsFine has one `application/json` contrac
 - Use `filter[field]` for equality and `sort` for comma-separated fields with a leading `-` for descending order. Allow only supported fields whose stored values are visible to the caller.
 - Use `page[number]` and `page[size]` for pagination. Return `meta.pagination` and preserve the rest of the query in the `self`, `first`, `last`, `prev` and `next` links.
 
-Sparse fieldsets and inclusion of related records are planned. The relationship representation is still open. OpenAPI will describe this same contract for tools and agents.
+#### Planned GET field selection and inclusion
+
+These rules apply to the planned single-record and list responses. See [why we chose inline inclusion](README.md#why-we-plan-to-include-related-records-inline).
+
+- Select ordinary fields with `fields=startsAt,status` on the primary record and `fields[stylist]=name` on the expanded stylist. Omit a fieldset for all permitted fields. Always retain `id` when permitted. An empty fieldset selects only that ID.
+- Expand one level of parents or references with `include=location,stylist`. Derive `stylist` from `stylistId`. Allow an explicit name override and reject unresolved name collisions at startup.
+- Keep inclusion independent of field selection. Return `stylist` inline even when `fields` omits `stylistId`. Keep permitted foreign keys unless the fieldset excludes them. A null reference expands to `null`.
+- Batch related reads within the current tenant. Enforce each target collection's read authorization and return `403` for unauthorized inclusion. Apply field selection after output validation on every record. Never expose hidden fields or IDs.
+- Return `422` for repeated `fields`, `fields[relationship]` or `include` parameters, unknown relationships, unknown or disallowed fields, and fieldsets for relationships absent from `include`. Treat hidden and unknown fields alike. Allow filtering and sorting on permitted fields even if the fieldset omits them.
+
+Nested inclusion and normalized responses are deferred. OpenAPI will describe the same HTTP contract for tools and agents.
 
 ### Dependencies and responsibilities
 
