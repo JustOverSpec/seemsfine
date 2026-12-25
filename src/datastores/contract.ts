@@ -58,6 +58,9 @@ export interface GenericOperations {
   /** Return this owner's record or null if it does not exist. */
   get(collection: string, id: string): Promise<DatastoreRecord | null>
 
+  /** Return the requested records keyed by ID, omitting missing records and those outside this owner. */
+  getMany(collection: string, ids: readonly string[]): Promise<Map<string, DatastoreRecord>>
+
   /** Read one page and its total from the same snapshot. Ties retain insertion order. */
   list(collection: string, page: ListPage): Promise<{ records: DatastoreRecord[]; total: number }>
 

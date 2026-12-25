@@ -13,6 +13,23 @@ import { listPage } from '#web'
 // Allow plain and generic overrides without requiring every server to supply a specific domain.
 type ControllerContext<D extends Domain> = RequestContext | RequestContext<D>
 
+const prefetched = new WeakMap<object, { collection: Collection; record: DatastoreRecord; tenantId?: string }>()
+
+/** Keep the prefetched row private to the target controller for the duration of its authorized read. */
+export async function readIncluded<D extends Domain>(
+  c: RequestContext<D>,
+  collection: Collection,
+  record: DatastoreRecord,
+) {
+  prefetched.set(c, { collection, record, tenantId: Controller.scope(c).tenantId })
+
+  try {
+    return await collection.controller.get(c, record.id)
+  } finally {
+    prefetched.delete(c)
+  }
+}
+
 /** An unrepresentable ID can never match a record. Keep the datastore's binding errors out of the API. */
 function recordId(id: string | undefined) {
   if (!id || !DatastoreRecord.safeParse({ id }).success) throw new RecordNotFoundError()
@@ -111,6 +128,16 @@ export class Controller<M extends ResourceModel = ResourceModel> {
 
   /** Return a resource owned by the current domain. */
   async get<D extends Domain>(c: ControllerContext<D>, id: string) {
+    const included = prefetched.get(c)
+
+    if (
+      included &&
+      included.collection === this.collection &&
+      included.record.id === id &&
+      included.tenantId === Controller.scope(c).tenantId
+    )
+      return this.#fields(included.record)
+
     return this.#fields(await this.#stored(c, this.#operations(c), id))
   }
 

@@ -161,14 +161,14 @@ We use `application/json` and keep fields alongside `id`. Clients can send writa
 
 A strict [JSON:API 1.1](https://jsonapi.org/format/1.1/) client needs an adapter. It expects `application/vnd.api+json`, resource identifiers with `type` and `id`, and an `attributes` object for ordinary fields. SeemsFine also returns a numeric error `status` where JSON:API uses a string.
 
-### Why we plan to include related records inline
+### Why we include related records inline
 
-**Planned for GET requests.** Today a booking can store a stylist's ID. We want a calendar component to be able to read `booking.stylist.name` without fetching the stylist separately or looking up the ID in another part of the response.
+Use `include=location,stylist` on a single-record or list GET to expand parents and references one level. A calendar can read `booking.stylist.name` without fetching the stylist separately or looking up an ID in another part of the response.
 
-Here's how the calendar would request one appointment from the [location’s bookings](#parents-and-references). IDs are abbreviated.
+Here's how the calendar requests one appointment from the [location’s bookings](#parents-and-references). IDs are abbreviated.
 
 ```http
-GET /locations/{locationId}/bookings/{id}?fields=startsAt&include=stylist&fields[stylist]=name
+GET /locations/{locationId}/bookings/{id}?fields=startsAt&include=stylist
 ```
 
 ```json
@@ -176,14 +176,25 @@ GET /locations/{locationId}/bookings/{id}?fields=startsAt&include=stylist&fields
   "data": {
     "id": "b1",
     "startsAt": "2030-01-04T10:00:00Z",
-    "stylist": { "id": "s1", "name": "Sarah" }
+    "stylist": {
+      "id": "s1",
+      "name": "Sarah",
+      "createdAt": "2029-10-04T09:00:00Z",
+      "updatedAt": "2029-10-04T09:00:00Z"
+    }
   }
 }
 ```
 
+The primary `fields` selection can omit `stylistId` and still include `stylist`. Without a fieldset, both appear. An absent or null reference expands to `null`. Each included record uses its own GET authorization and output rules. If a read is denied, the whole request returns `403`.
+
+Serve inclusion requests through `FineServer` directly. When another Hono app registers it with `outer.route()`, an expansion returns `403` because internal reads cannot run the outer app's middleware. Ordinary reads still work. If a proxy or fetch handler forwards requests to `FineServer`, enforce read permissions on `FineServer` itself.
+
+By default, `stylistId` becomes `stylist`. Use `{ collection: stylists, as: 'artist' }` to expose it as `artist` instead. An empty `include=` expands nothing. Unknown names, nested paths and repeated `include` parameters return `422`.
+
 In a [JSON:API compound document](https://jsonapi.org/format/1.1/#document-compound-documents), ten bookings with Sarah can share one stylist record in the top-level `included` array. The client matches each relationship to that record by `type` and `id`. That's useful for a shared cache. Inline inclusion repeats Sarah's details in each booking. We accept that extra data so you can pass a single booking to a component without also passing a lookup table.
 
-[JSON:API sparse fieldsets](https://jsonapi.org/format/1.1/#fetching-sparse-fieldsets) select fields by resource type, including relationship fields. If `author` and `editor` both point to `users`, one `fields[users]` selection applies to both. SeemsFine will let you request both names and only the author's email with `include=author,editor&fields[author]=name,email&fields[editor]=name`.
+[JSON:API sparse fieldsets](https://jsonapi.org/format/1.1/#fetching-sparse-fieldsets) select fields by resource type, including relationship fields. If `author` and `editor` both point to `users`, one `fields[users]` selection applies to both. SeemsFine currently rejects relationship fieldsets with `422`. We plan to let you request both names and only the author's email with `include=author,editor&fields[author]=name,email&fields[editor]=name`.
 
 See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract) for current behavior and the planned query rules.
 

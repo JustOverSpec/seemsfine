@@ -63,6 +63,27 @@ function filterValue(type: 'string' | 'number' | 'boolean', text: string) {
   return jsonNumber.test(text) && Number.isFinite(Number(text)) ? Number(text) : undefined
 }
 
+/** Parse one level of named relationships before the controller reads any primary records. */
+export function readIncludes<T>(query: URLSearchParams, available: ReadonlyMap<string, T>) {
+  const names = query.getAll('include')
+
+  if (names.length > 1) throw new InputValidationError(422, 'repeated query parameter', 'include')
+
+  for (const name of query.keys()) {
+    if (name.startsWith('include[')) throw new InputValidationError(422, 'unsupported query parameter', name)
+  }
+  const requested = new Map<string, T>()
+
+  for (const name of names[0] ? names[0].split(',') : []) {
+    const link = available.get(name)
+
+    if (!link) throw new InputValidationError(422, 'unknown relationship', 'include')
+    requested.set(name, link)
+  }
+
+  return requested
+}
+
 /** An absent fieldset keeps the full response. An empty one keeps only the ID. */
 export function readFieldset(query: URLSearchParams, output: z.ZodObject) {
   let text: string | undefined

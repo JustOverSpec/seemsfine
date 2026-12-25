@@ -127,7 +127,11 @@ test('Multi resolves references within the request tenant regardless of registra
     import { z } from 'zod'
     import { Collection, FineServer } from 'seemsfine'
     import { Resource } from 'seemsfine/models'
-    const app = new FineServer({ resolveDomain: hostname => ({ hostname, tenantId: hostname.split('.')[0] }) })
+    let changeOwner = false
+    let calls = 0
+    const app = new FineServer({
+      resolveDomain: hostname => ({ hostname, tenantId: changeOwner && ++calls === 2 ? 'green' : hostname.split('.')[0] }),
+    })
     const customers = new Collection({ name: 'customers', schema: Resource })
     const bookings = new Collection({
       name: 'bookings',
@@ -146,6 +150,16 @@ test('Multi resolves references within the request tenant regardless of registra
 
       assert.equal((await post('green.seemsfine.localhost/bookings', booking)).status, 404)
       assert.equal((await post('blue.seemsfine.localhost/bookings', booking)).status, 201)
+      const blue = await app.request('http://blue.seemsfine.localhost/bookings?include=customer')
+      const green = await app.request('http://green.seemsfine.localhost/bookings?include=customer')
+
+      assert.deepEqual((await blue.json()).data[0].customer, data)
+      assert.deepEqual((await green.json()).data, [])
+      changeOwner = true
+      const denied = await app.request('http://blue.seemsfine.localhost/bookings?include=customer')
+
+      assert.equal(denied.status, 403)
+      assert.equal((await denied.text()).includes(data.id), false)
       const deleted = await app.request('http://blue.seemsfine.localhost/customers/' + data.id, { method: 'DELETE' })
 
       assert.equal(deleted.status, 409)

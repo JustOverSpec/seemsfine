@@ -227,6 +227,24 @@ export class SqliteGenericOperations implements GenericOperations {
     return row ? JSON.parse(row.document) : null
   }
 
+  /** Bind one JSON array so even large batches use a fixed number of SQLite parameters. */
+  readonly getMany: GenericOperations['getMany'] = async (collection, ids) => {
+    const db = this.#connection()
+
+    if (!Array.isArray(ids)) throw new TypeError('Expected an array of IDs')
+    const keys = Array.from(ids, identifier)
+    const rows = query(() =>
+      db
+        .query<StoredRow & { id: string }, string[]>(
+          `SELECT id, document FROM fine_records WHERE collection = ? AND owner = ?
+            AND id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(identifier(collection), this.#owner, JSON.stringify(keys)),
+    )
+
+    return new Map(rows.map(({ id, document }) => [id, JSON.parse(document)]))
+  }
+
   /** Read the page and total in one transaction, keeping rowid as the final tie-breaker. */
   readonly list: GenericOperations['list'] = async (collection, page) => {
     const db = this.#connection()

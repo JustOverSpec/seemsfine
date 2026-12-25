@@ -22,12 +22,14 @@ import {
   listResponse,
   parseJson,
   readFieldset,
+  readIncludes,
   readListQuery,
   resourceResponse,
   selectFields,
   serviceUnavailable,
 } from '#web'
 import { claimServer, releaseServer } from './active-server.ts'
+import { Inclusion } from './inclusion.ts'
 
 export type CollectionAction = 'list' | 'create' | 'read' | 'update' | 'delete'
 
@@ -53,6 +55,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
   readonly config = getConfig()
   readonly #supplied?: Datastore
   readonly #resolveDomain?: DomainResolver<D>
+  readonly #inclusion = new Inclusion<D>()
   readonly #collections = new Map<string, Collection>()
   #servicesReady?: ServerServices
   #opening?: Promise<ServerServices>
@@ -128,21 +131,30 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       comparable ??= comparableFields(schema, collection.queryFields)
       const query = readListQuery(url.searchParams, comparable)
       const fields = readFieldset(url.searchParams, collection.outputValidator)
+      const includes = readIncludes(url.searchParams, collection.inclusions)
       const result = await controller.list(c, query)
 
-      const records = await Promise.all(
-        result.records.map(async (record) => selectFields(await Controller.output(collection, record), fields)),
-      )
+      const outputs = await Promise.all(result.records.map((record) => Controller.output(collection, record)))
+      const records = outputs.map((output) => selectFields(output, fields))
+
+      await this.#inclusion.expand(this, c, includes, outputs, records)
 
       return c.json(listResponse(url, query.page, { records, total: result.total }))
     })
 
     this.get(item, async (c) => {
       await authorized(c, 'read')
-      const fields = readFieldset(new URL(c.req.url).searchParams, collection.outputValidator)
-      const data = await controller.get(c, c.req.param('id'))
+      const query = new URL(c.req.url).searchParams
+      const fields = readFieldset(query, collection.outputValidator)
+      const includes = readIncludes(query, collection.inclusions)
+      const data = await this.#inclusion.get(c, collection, c.req.param('id'))
 
-      return c.json(resourceResponse(selectFields(await Controller.output(collection, data), fields)))
+      const output = await Controller.output(collection, data)
+      const record = selectFields(output, fields)
+
+      await this.#inclusion.expand(this, c, includes, [output], [record])
+
+      return c.json(resourceResponse(record))
     })
 
     this.patch(item, async (c) => {
@@ -160,6 +172,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       return c.body(null, 204)
     })
     this.#collections.set(name, collection)
+    this.#inclusion.policies.set(collection, authorize)
   }
 
   /** Read the configured listen address when the runtime needs it. */

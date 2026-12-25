@@ -57,19 +57,21 @@ Use JSON:API as a design reference. SeemsFine has one `application/json` contrac
 
 - Select top-level fields on a single record or list with `fields=startsAt,status`. Omit `fields` for all permitted fields. Always retain `id` when permitted. An empty `fields=` selects only that ID.
 - Apply field selection after output validation. Allow filtering and sorting on permitted fields even if the fieldset omits them.
-- Return `422` for repeated `fields` parameters, empty names in a comma-separated list and unknown or disallowed fields. Treat hidden and unknown fields alike. Reject `fields[relationship]` until inclusion is supported.
+- Return `422` for repeated `fields` parameters, empty names in a comma-separated list and unknown or disallowed fields. Treat hidden and unknown fields alike. Reject `fields[relationship]` until relationship fieldsets are supported.
 
-#### Planned GET inclusion
+#### GET inclusion
 
-These rules apply to the planned single-record and list responses. See [why we chose inline inclusion](README.md#why-we-plan-to-include-related-records-inline).
+These rules apply to the single-record and list responses. See [why we chose inline inclusion](README.md#why-we-include-related-records-inline).
 
-- Apply the same field selection rules independently to each expansion, for example `fields[stylist]=name`.
-- Expand one level of parents or references with `include=location,stylist`. Derive `stylist` from `stylistId`. Allow an explicit name override and reject unresolved name collisions at startup.
-- Keep inclusion independent of field selection. Return `stylist` inline even when `fields` omits `stylistId`. Keep permitted foreign keys unless the fieldset excludes them. A null reference expands to `null`.
+- Expand one level of parents or references with `include=location,stylist`. Derive `stylist` from `stylistId`. Allow an explicit `as` override and reject unresolved name collisions at startup.
+- Keep inclusion independent of field selection. Return `stylist` inline even when `fields` omits `stylistId`. Keep permitted foreign keys unless the fieldset excludes them. An absent or null reference expands to `null`.
 - Batch related reads within the current tenant. Enforce each target collection's read authorization and return `403` for unauthorized inclusion. Apply field selection after output validation on every record. Never expose hidden fields or IDs.
-- Return `422` for repeated `fields[relationship]` or `include` parameters, unknown relationships and fieldsets for relationships absent from `include`.
+- Run the registered read policy in each target's GET context. When there are no target IDs, check the policy with the source context. Require explicit approval even for an empty list or null links.
+- Reject expansions with `403` when an outer Hono app copies the routes with `route()`. Internal reads cannot run the outer middleware. For proxies or forwarded fetch requests, enforce access on `FineServer` itself.
+- Return `422` for repeated `include` parameters, malformed paths and unknown, hidden or replaced links. Treat `include=` as no expansion.
+- Custom datastores must implement `GenericOperations.getMany(collection, ids)` and return a map of found records keyed by ID within the current owner scope.
 
-Nested inclusion and normalized responses are deferred. OpenAPI will describe the same HTTP contract for tools and agents.
+Independent selection for each expansion (for example `fields[stylist]=name`), nested inclusion and normalized responses are deferred. OpenAPI will describe the same HTTP contract for tools and agents.
 
 ### Dependencies and responsibilities
 

@@ -6,13 +6,13 @@ import { Controller } from '#controllers'
 
 export type ResourceModel = typeof Resource
 
-type Reference = Collection | { collection: Collection; onDelete?: Relationship['onDelete'] }
+type Reference = Collection | { collection: Collection; as?: string; onDelete?: Relationship['onDelete'] }
 
 export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   name: string
   schema: M
   path?: string
-  parent?: Collection | { collection: Collection; onDelete?: 'restrict' | 'cascade' }
+  parent?: Collection | { collection: Collection; as?: string; onDelete?: 'restrict' | 'cascade' }
   parentIdField?: string
   references?: Partial<Record<Exclude<keyof M['shape'], keyof ResourceModel['shape']>, Reference>>
   createInputValidator?: z.ZodObject
@@ -57,7 +57,8 @@ export class Collection<M extends ResourceModel = ResourceModel> {
   readonly parent?: Collection
   readonly parentIdField?: string
   readonly references: Readonly<Record<string, Reference>>
-  readonly #parentDelete?: Relationship['onDelete']
+  readonly inclusions = new Map<string, { field: string; target: Collection }>()
+  readonly #parentOptions?: CollectionOptions['parent']
   readonly controller: Controller<M>
   readonly createInputValidator: z.ZodObject
   readonly updateInputValidator: z.ZodObject
@@ -68,6 +69,9 @@ export class Collection<M extends ResourceModel = ResourceModel> {
   /** Resolve targets by identity after registration and describe the stored UUID fields to the datastore. */
   async relationships(collections: ReadonlyMap<string, Collection>): Promise<Relationship[]> {
     const rules: Relationship[] = []
+    const aliases = new Set<string>()
+
+    this.inclusions.clear()
 
     /** A reference must point to the actual registered instance, even if another collection shares its name. */
     const resolve = async (field: string, reference: Reference, parent: boolean) => {
@@ -106,11 +110,25 @@ export class Collection<M extends ResourceModel = ResourceModel> {
         throw new TypeError(`${message}: invalid onDelete policy`)
       if (onDelete === 'setNull' && (!declared || !(await z.safeParseAsync(declared, null)).success))
         throw new TypeError(`${message}: setNull requires a field that accepts null`)
+      const alias =
+        reference instanceof Collection || reference.as === undefined ? field.replace(/Id$/, '') : reference.as
+
+      if (
+        typeof alias !== 'string' ||
+        !/^[a-zA-Z0-9_-]+$/.test(alias) ||
+        Object.hasOwn(Object.prototype, alias) ||
+        Object.hasOwn(shape, alias) ||
+        Object.hasOwn(this.outputValidator.shape, alias) ||
+        aliases.has(alias)
+      ) {
+        throw new TypeError(`${message}: invalid or conflicting inclusion name`)
+      }
+      aliases.add(alias)
+      if (this.queryFields.has(field)) this.inclusions.set(alias, { field, target })
       rules.push({ field, target: target.name, onDelete, required, nullable, parent })
     }
 
-    if (this.parent && this.parentIdField)
-      await resolve(this.parentIdField, { collection: this.parent, onDelete: this.#parentDelete }, true)
+    if (this.#parentOptions && this.parentIdField) await resolve(this.parentIdField, this.#parentOptions, true)
 
     for (const [field, reference] of Object.entries(this.references)) await resolve(field, reference, false)
 
@@ -135,7 +153,7 @@ export class Collection<M extends ResourceModel = ResourceModel> {
       throw new TypeError('A collection path must contain only literal URL segments')
     }
 
-    const { references = {} } = options
+    const { parent, references = {} } = options
 
     if (
       !references ||
@@ -145,12 +163,9 @@ export class Collection<M extends ResourceModel = ResourceModel> {
       throw new TypeError('Expected references to be a map of fields to collections')
     }
     this.references = { ...references }
-    if (options.parent !== undefined) {
-      if (options.parent instanceof Collection) this.parent = options.parent
-      else {
-        this.parent = options.parent?.collection
-        this.#parentDelete = options.parent?.onDelete
-      }
+    if (parent !== undefined) {
+      this.#parentOptions = parent instanceof Collection ? { collection: parent } : { ...parent }
+      this.parent = this.#parentOptions.collection
       if (!(this.parent instanceof Collection)) throw new TypeError('A parent must be a collection')
     }
     if (options.parentIdField !== undefined && !this.parent) throw new TypeError('parentIdField requires a parent')

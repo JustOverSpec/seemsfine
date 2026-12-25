@@ -62,6 +62,39 @@ test('a scope captures its tenant and isolates IDs by owner and collection', asy
   expect(await blue.get('notes', 'same')).toEqual(note)
 })
 
+test('a batch returns each requested record once within its collection and owner', async () => {
+  const blue = store.scope({ tenantId: 'blue' })
+  const green = store.scope({ tenantId: 'green' })
+  const first = { id: 'same', label: 'blue' }
+  const second = { id: 'a"b', tags: ['special'] }
+
+  await blue.create('notes', first)
+  await blue.create('notes', second)
+  await blue.create('notes', { id: 'unused' })
+  await green.create('notes', { id: 'same', label: 'green' })
+  await green.create('notes', { id: 'other' })
+  await blue.create('archive', { id: 'archived' })
+  const batch = await blue.getMany('notes', ['other', first.id, second.id, first.id, 'archived', 'missing'])
+
+  expect(batch.size).toBe(2)
+  expect(batch.get(first.id)).toEqual(first)
+  expect(batch.get(second.id)).toEqual(second)
+  expect(await blue.getMany('notes', [])).toEqual(new Map())
+})
+
+test('batch reads validate each ID and bind only those IDs, even if the array defines toJSON', async () => {
+  const notes = store.scope({ solo: true })
+  const ids = Object.assign(['requested'], { toJSON: () => ['other'] })
+
+  await notes.create('notes', { id: 'requested' })
+  await notes.create('notes', { id: 'other' })
+  expect([...(await notes.getMany('notes', ids)).keys()]).toEqual(['requested'])
+
+  for (const invalid of [[''], ['a', ' '], ['b\0'], ['\ud800'], [1], Array<string>(1), 'a']) {
+    await expect(notes.getMany('notes', invalid as string[])).rejects.toBeInstanceOf(TypeError)
+  }
+})
+
 test('detached operations retain the original scope even with a different receiver', async () => {
   const { scope } = store
   const blue = scope({ tenantId: 'blue' })
@@ -304,6 +337,7 @@ test('closed connections reject scoped operations with ConnectionError', async (
 
   await store.close()
   await expect(records.get('notes', 'a')).rejects.toBeInstanceOf(ConnectionError)
+  await expect(records.getMany('notes', [])).rejects.toBeInstanceOf(ConnectionError)
   await expect(records.create('notes', { id: 'b' })).rejects.toBeInstanceOf(ConnectionError)
   await expect(store.enforceUnique('notes', [])).rejects.toBeInstanceOf(ConnectionError)
 })
