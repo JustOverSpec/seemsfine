@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="docs/logo-horizontal-light.svg#gh-light-mode-only"><img src="docs/logo-horizontal-light.svg#gh-light-mode-only" width="420" alt="SeemsFine"></a><a href="docs/logo-horizontal-dark.svg#gh-dark-mode-only"><img src="docs/logo-horizontal-dark.svg#gh-dark-mode-only" width="420" alt="SeemsFine"></a>
+  <img src="docs/logo-horizontal.svg" width="420" alt="SeemsFine">
 </h1>
 
 <div align="center">
