@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import type { RequestContext } from 'seemsfine'
+import type { ParentIds } from 'seemsfine/controllers'
 import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
 import { createSqliteDatastore } from 'seemsfine/datastores'
@@ -266,7 +267,19 @@ test('nested targets use their own ancestor path and the caller credentials for 
   const app = new FineServer()
   const salons = new Collection({ name: 'salons', schema: NamedResource, path: '/sites' })
   const teams = new Collection({ name: 'teams', schema: NamedResource, parent: salons })
-  const staff = new Collection({ name: 'staff', schema: NamedResource, parent: teams })
+  const reads: ParentIds[] = []
+
+  class StaffController extends Controller<typeof NamedResource> {
+    /** Capture the forwarded ancestry so the test can distinguish target IDs from source parameters. */
+    override async get(c: RequestContext, id: string, parents: ParentIds = {}) {
+      if (c.req.header('omit-parents')) return super.get(c, id)
+      if (c.req.header('change-ancestor')) return super.get(c, id, { ...parents, salonId: crypto.randomUUID() })
+      reads.push(parents)
+
+      return super.get(c, id, { ...parents })
+    }
+  }
+  const staff = new Collection({ name: 'staff', schema: NamedResource, parent: teams, controller: StaffController })
   const visits = new Collection({ name: 'visits', schema: Booking, references: { stylistId: staff } })
   let expected = ''
 
@@ -297,6 +310,13 @@ test('nested targets use their own ancestor path and the caller credentials for 
 
   expect(response.status).toBe(200)
   expect(await response.json()).toMatchObject({ data: [{ ...visit, stylist }] })
+  expect(reads).toEqual([{ salonId: String(salon.id), teamId: String(team.id) }])
+
+  for (const header of ['omit-parents', 'change-ancestor']) {
+    const denied = await app.request(url, { headers: { ...headers, [header]: 'yes' } })
+
+    expect(denied.status).toBe(403)
+  }
 })
 
 test('target middleware cannot observe a raw prefetched record or bypass authorization', async () => {

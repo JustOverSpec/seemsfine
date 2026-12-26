@@ -2,6 +2,7 @@ import { HTTPException } from 'hono/http-exception'
 import { matchedRoutes } from 'hono/route'
 import { z } from 'zod'
 
+import type { ParentIds } from '#controllers'
 import type { DatastoreRecord, GenericOperations } from '#datastores'
 import type { Domain, RequestContext } from '#middleware'
 import type { Collection } from './collection.ts'
@@ -68,15 +69,15 @@ export class Inclusion<D extends Domain> {
   readonly #requests = new WeakMap<Request, Read>()
 
   /** Only the intended, authorized target route may consume a prefetched record. */
-  get(c: RequestContext<D>, target: Collection, id: string) {
+  get(c: RequestContext<D>, target: Collection, id: string, parents: ParentIds) {
     const read = this.#requests.get(c.req.raw)
 
-    if (!read) return target.controller.get(c, id)
+    if (!read) return target.controller.get(c, id, parents)
     if (read.target !== target || read.record.id !== id || read.tenantId !== Controller.scope(c).tenantId)
       throw new HTTPException(403)
     read.authorized = true
 
-    return readIncluded(c, target, read.record)
+    return readIncluded(c, target, read.record, parents)
   }
 
   /** Dispatch a distinct item once so custom controllers and output validators run as for a direct read. */

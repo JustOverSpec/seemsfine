@@ -113,10 +113,26 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       Controller.scope(c)
     }
 
+    /** Pass only declared ancestor IDs so unrelated route parameters never affect record access. */
+    function parentIds(c: RequestContext<D>) {
+      const parents: Record<string, string> = {}
+      let child = collection
+
+      while (child.parent && child.parentIdField) {
+        const field = child.parentIdField
+        const id = c.req.param(field)
+
+        if (id !== undefined) parents[field] = id
+        child = child.parent
+      }
+
+      return parents
+    }
+
     this.post(path, async (c) => {
       await authorized(c, 'create')
       const body = await parseJson(c, z.unknown())
-      const data = await controller.create(c, body)
+      const data = await controller.create(c, body, parentIds(c))
 
       return c.json(resourceResponse(await Controller.output(collection, data)), 201)
     })
@@ -128,7 +144,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       const query = readListQuery(url.searchParams, collection.comparableFields)
       const fields = readFieldset(url.searchParams, collection.outputValidator)
       const includes = readIncludes(url.searchParams, collection.inclusions)
-      const result = await controller.list(c, query)
+      const result = await controller.list(c, query, parentIds(c))
 
       const outputs = await Promise.all(result.records.map((record) => Controller.output(collection, record)))
       const records = outputs.map((output) => selectFields(output, fields))
@@ -143,7 +159,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       const query = new URL(c.req.url).searchParams
       const fields = readFieldset(query, collection.outputValidator)
       const includes = readIncludes(query, collection.inclusions)
-      const data = await this.#inclusion.get(c, collection, c.req.param('id'))
+      const data = await this.#inclusion.get(c, collection, c.req.param('id'), parentIds(c))
 
       const output = await Controller.output(collection, data)
       const record = selectFields(output, fields)
@@ -156,14 +172,14 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
     this.patch(item, async (c) => {
       await authorized(c, 'update')
       const body = await parseJson(c, z.unknown())
-      const data = await controller.update(c, c.req.param('id'), body)
+      const data = await controller.update(c, c.req.param('id'), body, parentIds(c))
 
       return c.json(resourceResponse(await Controller.output(collection, data)))
     })
 
     this.delete(item, async (c) => {
       await authorized(c, 'delete')
-      await controller.delete(c, c.req.param('id'))
+      await controller.delete(c, c.req.param('id'), parentIds(c))
 
       return c.body(null, 204)
     })

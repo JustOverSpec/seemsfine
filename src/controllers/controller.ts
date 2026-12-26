@@ -13,31 +13,43 @@ import { listPage, resolveListQuery } from '#web'
 // Allow plain and generic overrides without requiring every server to supply a specific domain.
 type ControllerContext<D extends Domain> = RequestContext | RequestContext<D>
 
-const prefetched = new WeakMap<object, { collection: Collection; record: DatastoreRecord; tenantId?: string }>()
+export type ParentIds = Readonly<Record<string, string>>
 
-/** Keep the prefetched row private to the target controller for the duration of its authorized read. */
+type Parent = { field: string; value: string }
+
+type Prefetched = {
+  collection: Collection
+  record: DatastoreRecord
+  tenantId?: string
+  parents: ParentIds
+}
+
+const prefetched = new WeakMap<object, Prefetched>()
+
+/** Snapshot the authorized parents so an override cannot reuse the prefetched record under another ancestor. */
 export async function readIncluded<D extends Domain>(
   c: RequestContext<D>,
   collection: Collection,
   record: DatastoreRecord,
+  parents: ParentIds,
 ) {
-  prefetched.set(c, { collection, record, tenantId: Controller.scope(c).tenantId })
+  prefetched.set(c, { collection, record, tenantId: Controller.scope(c).tenantId, parents: { ...parents } })
 
   try {
-    return await collection.controller.get(c, record.id)
+    return await collection.controller.get(c, record.id, parents)
   } finally {
     prefetched.delete(c)
   }
 }
 
-/** An unrepresentable ID can never match a record. Keep the datastore's binding errors out of the API. */
+/** Treat invalid IDs as missing so datastore binding errors never reach callers. */
 function recordId(id: string | undefined) {
   if (!id || !DatastoreRecord.safeParse({ id }).success) throw new RecordNotFoundError()
 
   return id
 }
 
-/** Translate Zod issues to the HTTP validation error. */
+/** Report the first invalid field so callers can correct input without seeing internal schema details. */
 async function validate(schema: z.ZodObject, input: object) {
   const parsed = await schema.strict().safeParseAsync(input)
 
@@ -52,10 +64,10 @@ async function validate(schema: z.ZodObject, input: object) {
 }
 
 export class Controller<M extends ResourceModel = ResourceModel> {
-  /** Keep the collection configuration shared and resolve request-specific state from the context. */
+  /** Share only collection settings so concurrent requests cannot inherit each other’s state. */
   constructor(readonly collection: Collection<M>) {}
 
-  /** Resolve ownership from the trusted domain, including when an application overrides an operation. */
+  /** Derive tenant scope from the trusted domain so callers cannot choose another tenant. */
   static scope<D extends Domain>(c: ControllerContext<D>): DatastoreScope {
     if (getConfig().deploymentMode === 'SOLO') return { solo: true }
     const tenantId = c.var.domain?.tenantId
@@ -66,7 +78,7 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     return { tenantId }
   }
 
-  /** Apply the collection's output policy even when a custom operation supplies the record. */
+  /** Validate output so custom operations cannot expose fields the collection hides. */
   static async output(collection: Collection, record: object) {
     const result = await collection.outputValidator.safeParseAsync(record)
 
@@ -75,22 +87,22 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     return result.data
   }
 
-  /** Resolve operations for this request without retaining the owner on the shared controller. */
+  /** Scope datastore access per request so the shared controller never retains a tenant. */
   #operations<D extends Domain>(c: ControllerContext<D>) {
     return c.var.getDatastore().scope(Controller.scope(c))
   }
 
-  /** Check every ancestor against its path segment within the same tenant. Only the immediate link is stored. */
-  async #parent<D extends Domain>(c: ControllerContext<D>, operations: GenericOperations) {
-    let link: { field: string; value: string } | undefined
+  /** Verify the full chain so an existing parent cannot be used under an unrelated ancestor. */
+  async #resolveParent(operations: GenericOperations, parents: ParentIds) {
+    let link: Parent | undefined
     let child: Collection = this.collection
 
     while (child.parent && child.parentIdField) {
-      const id = recordId(c.req.param(child.parentIdField))
+      const id = recordId(parents[child.parentIdField])
       const parent = await operations.get(child.parent.name, id)
       const ancestor = child.parent.parentIdField
 
-      if (!parent || (ancestor && parent[ancestor] !== c.req.param(ancestor))) throw new RecordNotFoundError()
+      if (!parent || (ancestor && parent[ancestor] !== parents[ancestor])) throw new RecordNotFoundError()
       link ??= { field: child.parentIdField, value: id }
       child = child.parent
     }
@@ -98,11 +110,11 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     return link
   }
 
-  /** Validate and store a resource with server-managed fields. */
-  async create<D extends Domain>(c: ControllerContext<D>, input: unknown) {
+  /** Assign IDs, timestamps and the verified parent before saving so clients cannot supply them. */
+  async create<D extends Domain>(c: ControllerContext<D>, input: unknown, parents: ParentIds = {}) {
     const operations = this.#operations(c)
     const now = new Date().toISOString()
-    const parent = await this.#parent(c, operations)
+    const parent = await this.#resolveParent(operations, parents)
     const managed = {
       id: crypto.randomUUID(),
       createdAt: now,
@@ -116,18 +128,17 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     return record as z.output<M>
   }
 
-  /** Hide records whose parent does not match the URL, even if the tenant owns both parents. */
-  async #stored<D extends Domain>(c: ControllerContext<D>, operations: GenericOperations, id: string) {
-    const parent = await this.#parent(c, operations)
-    const stored = await operations.get(this.collection.name, recordId(id))
+  /** Check parent membership because a tenant-wide ID lookup can find a child of another parent. */
+  async #getRecord(operations: GenericOperations, id: string, parent: Parent | undefined) {
+    const record = await operations.get(this.collection.name, recordId(id))
 
-    if (!stored || (parent && stored[parent.field] !== parent.value)) throw new RecordNotFoundError()
+    if (!record || (parent && record[parent.field] !== parent.value)) throw new RecordNotFoundError()
 
-    return stored
+    return record
   }
 
-  /** Return a resource owned by the current domain. */
-  async get<D extends Domain>(c: ControllerContext<D>, id: string) {
+  /** Read within the requested ancestry and reuse matching included records to avoid per-item lookups. */
+  async get<D extends Domain>(c: ControllerContext<D>, id: string, parents: ParentIds = {}) {
     const included = prefetched.get(c)
 
     if (
@@ -135,20 +146,29 @@ export class Controller<M extends ResourceModel = ResourceModel> {
       included.collection === this.collection &&
       included.record.id === id &&
       included.tenantId === Controller.scope(c).tenantId
-    )
-      return this.#fields(included.record)
+    ) {
+      for (const [field, value] of Object.entries(included.parents)) {
+        if (parents[field] !== value) throw new RecordNotFoundError()
+      }
 
-    return this.#fields(await this.#stored(c, this.#operations(c), id))
+      return this.#fields(included.record)
+    }
+
+    const operations = this.#operations(c)
+    const parent = await this.#resolveParent(operations, parents)
+    const record = await this.#getRecord(operations, id, parent)
+
+    return this.#fields(record)
   }
 
   /**
-   * Default missing list options and infer temporal formats from the collection.
-   * Overrides receive resolved options from registered routes and the caller's input on direct calls.
+   * Resolve partial queries so direct calls use the same defaults as registered routes.
+   * Apply the parent filter before pagination so totals count only matching children.
    */
-  async list<D extends Domain>(c: ControllerContext<D>, input: QueryInput = {}) {
+  async list<D extends Domain>(c: ControllerContext<D>, input: QueryInput = {}, parents: ParentIds = {}) {
     const operations = this.#operations(c)
     const query = resolveListQuery(input, this.collection.comparableFields)
-    const parent = await this.#parent(c, operations)
+    const parent = await this.#resolveParent(operations, parents)
     const page = listPage(query)
 
     if (parent) page.filters = [...query.filters, parent]
@@ -161,9 +181,10 @@ export class Controller<M extends ResourceModel = ResourceModel> {
    * Validate the whole record but replace only submitted fields so untouched transforms never run twice.
    * Keep the original snapshot for the datastore to detect concurrent writes during validation.
    */
-  async update<D extends Domain>(c: ControllerContext<D>, id: string, input: unknown) {
+  async update<D extends Domain>(c: ControllerContext<D>, id: string, input: unknown, parents: ParentIds = {}) {
     const operations = this.#operations(c)
-    const stored = await this.#stored(c, operations, id)
+    const parent = await this.#resolveParent(operations, parents)
+    const stored = await this.#getRecord(operations, id, parent)
 
     const managed = { id, createdAt: stored.createdAt, updatedAt: new Date().toISOString() }
     const previous = structuredClone(this.#fields(stored))
@@ -182,24 +203,25 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     return this.#fields(updated)
   }
 
-  /** Delete a resource in the current domain. */
-  async delete<D extends Domain>(c: ControllerContext<D>, id: string) {
+  /** Verify membership before deleting a child because the datastore deletes by tenant and ID alone. */
+  async delete<D extends Domain>(c: ControllerContext<D>, id: string, parents: ParentIds = {}) {
     const operations = this.#operations(c)
+    const parent = await this.#resolveParent(operations, parents)
 
-    if (this.collection.parent) await this.#stored(c, operations, id)
+    if (parent) await this.#getRecord(operations, id, parent)
     const deleted = await operations.delete(this.collection.name, recordId(id))
 
     if (!deleted) throw new RecordNotFoundError()
   }
 
-  /** Project persisted output without reapplying transforms or exposing legacy fields. */
+  /** Select current schema fields so legacy data stays hidden and stored values are never transformed twice. */
   #fields(record: object) {
     return Object.fromEntries(
       Object.entries(record).filter(([field]) => Object.hasOwn(this.collection.schema.shape, field)),
     ) as z.output<M>
   }
 
-  /** Validate the complete record, including model refinements. Reject client-supplied managed fields. */
+  /** Validate the merged record so partial updates respect cross-field rules and cannot replace managed fields. */
   async #parse(input: unknown, managed: object, previous?: object) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new InputValidationError()
 

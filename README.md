@@ -89,7 +89,7 @@ Describe a booking with a Zod resource schema and declare a collection of bookin
 
 You can override the collection path, validators and controller. Pass a controller class with `new Collection({ name: 'bookings', schema: Booking, controller: BookingController })`. Each collection creates one instance shared by its requests.
 
-Extend `Controller<typeof Booking>` from `seemsfine/controllers` to access the collection through `this.collection` and get typed records from `super.get(c, id)`. Keep request-specific data on Hono's context `c`.
+Extend `Controller<typeof Booking>` from `seemsfine/controllers` to access the collection through `this.collection` and get typed records from `super.get(c, id, parents)`. For nested collections, forward the final `parents` argument to every `super` call. Its type is `ParentIds` from `seemsfine/controllers`. Keep request-specific data on Hono's context `c`.
 
 For instance, you probably have an opinion about how late someone can cancel a haircut. You probably don't have one about how to build the link to the next page of bookings.
 
@@ -153,7 +153,7 @@ Both forms accept `name`, `caseSensitive` and `where`. Use `unique: true` for th
 
 ### List bookings from a custom route
 
-In a Hono handler, pass the request context `c` to the controller. This example uses the `Booking` schema above to find a stylist's booked appointments before 8 January 2030 (UTC).
+For nested collections, pass every ancestor ID as the final argument, keyed by its parent ID field. Direct calls never infer parents from the URL. Missing or mismatched ancestors return 404. This example uses the `Booking` schema above to find a stylist's booked appointments before 8 January 2030 (UTC).
 
 ```ts
 const { records, total } = await bookings.controller.list(c, {
@@ -162,14 +162,14 @@ const { records, total } = await bookings.controller.list(c, {
     { field: 'status', value: 'booked' },
     { field: 'startsAt', operator: 'lt', value: '2030-01-08T00:00:00Z' },
   ],
-})
+}, { locationId })
 ```
 
 The controller infers the datetime format from `startsAt`. Omit `operator` for equality or write `operator: 'eq'`.
 
-`list(c)` returns page 1 with up to 20 records and no explicit sort. Set just the page size with `{ page: { size: 50 } }`. `total` counts all matches across pages.
+For a top-level collection, `list(c)` returns page 1 with up to 20 records and no explicit sort. Set just the page size with `{ page: { size: 50 } }`. `total` counts all matches across pages.
 
-If you override `list`, registered GET routes pass a resolved query, while direct calls pass options as supplied, so forward them to `super.list(c, input)` to apply defaults.
+If you override `list`, registered GET routes pass a resolved query, while direct calls pass options as supplied, so forward them to `super.list(c, input, parents)` to apply defaults.
 
 Direct controller calls skip the registered route's authorization and output validation. Your handler must authorize the request and return only permitted fields.
 
