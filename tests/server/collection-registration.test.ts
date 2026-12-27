@@ -68,7 +68,7 @@ test('each opening enforces the declared unique fields before admitting writes',
 
 test.each([true, false])('failed startup releases only server-owned connections (supplied = %s)', async (supplied) => {
   const datastore = datastores.createSqliteDatastore(':memory:')
-  const records = datastore.scope({ solo: true })
+  const records = datastore.getScopedOperations({ solo: true })
 
   await records.create('orders', { id: 'a', reference: 'A123' })
   await records.create('orders', { id: 'b', reference: 'A123' })
@@ -261,7 +261,7 @@ test('invalid individual options cannot silently turn into unconditional uniquen
 
 test.each([null, ''])('malformed compoundUnique %j preserves the existing constraints', async (compoundUnique) => {
   const datastore = datastores.createSqliteDatastore(':memory:')
-  const records = datastore.scope({ solo: true })
+  const records = datastore.getScopedOperations({ solo: true })
   const app = new FineServer({ datastore })
   // @ts-expect-error JavaScript applications may supply a non-array declaration.
   const schema = Order.meta({ constraints: { compoundUnique } })

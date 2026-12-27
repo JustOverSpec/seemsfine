@@ -16,7 +16,7 @@
     "#controllers": "./src/controllers/index.ts",
     "#datastores": "./src/datastores/index.ts",
     "#datastores/constraints": "./src/datastores/constraints.ts",
-    "#datastores/contract": "./src/datastores/contract.ts",
+    "#datastores/datastore": "./src/datastores/datastore.ts",
     "#errors": "./src/errors/index.ts",
     "#logging": {
       "types": "./src/logging/index.d.ts",

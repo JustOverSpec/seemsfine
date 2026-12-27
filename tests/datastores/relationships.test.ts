@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 
-import type { GenericOperations, Relationship, SqliteDatastore } from '#datastores'
+import type { DatastoreOperations, Relationship, SqliteDatastore } from '#datastores'
 import { createSqliteDatastore } from '#datastores'
 import { RecordNotFoundError } from '#errors'
 
 let store: SqliteDatastore
-let solo: GenericOperations
-let blue: GenericOperations
-let green: GenericOperations
+let solo: DatastoreOperations
+let blue: DatastoreOperations
+let green: DatastoreOperations
 const customer: Relationship = {
   field: 'customerId',
   target: 'customers',
@@ -19,9 +19,9 @@ const customer: Relationship = {
 
 beforeEach(() => {
   store = createSqliteDatastore(':memory:')
-  solo = store.scope({ solo: true })
-  blue = store.scope({ tenantId: 'blue' })
-  green = store.scope({ tenantId: 'green' })
+  solo = store.getScopedOperations({ solo: true })
+  blue = store.getScopedOperations({ tenantId: 'blue' })
+  green = store.getScopedOperations({ tenantId: 'green' })
 })
 
 afterEach(() => store.close())

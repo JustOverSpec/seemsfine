@@ -1,10 +1,10 @@
 import { z } from 'zod'
 
-import type { GenericOperations } from '#datastores'
+import type { DatastoreOperations } from '#datastores'
 import type { Domain, RequestContext } from '#middleware'
 import type { QueryInput, QueryParams } from '#models'
 import type { Collection, ResourceModel } from '#server'
-import { DatastoreRecord, isIdentifier } from '#datastores/contract'
+import { DatastoreRecord, isIdentifier } from '#datastores/datastore'
 import { ConstraintViolationError, InputValidationError, OutputValidationError, RecordNotFoundError } from '#errors'
 import { listPage, resolveListQuery } from '#web'
 
@@ -41,11 +41,11 @@ export abstract class BaseController<M extends ResourceModel> {
   constructor(readonly collection: Collection<M>) {}
 
   /** Limit every operation to the tenant identified by this request. */
-  protected abstract getScopedOperations<D extends Domain>(c: ControllerContext<D>): GenericOperations
+  protected abstract getScopedOperations<D extends Domain>(c: ControllerContext<D>): DatastoreOperations
 
   /** Verify the hierarchy before using the immediate parent to constrain a read or write. */
   protected abstract resolveAndVerifyParent(
-    operations: GenericOperations,
+    operations: DatastoreOperations,
     parents: ParentIds,
   ): Promise<Parent | undefined>
 
@@ -139,7 +139,7 @@ export abstract class BaseController<M extends ResourceModel> {
   }
 
   /** Keep the full stored snapshot for updates and verify membership before returning it. */
-  async #getStoredRecord(operations: GenericOperations, id: string, parent?: Parent) {
+  async #getStoredRecord(operations: DatastoreOperations, id: string, parent?: Parent) {
     const record = await operations.get(this.collection.name, requireRecordId(id))
 
     if (!record) throw new RecordNotFoundError()

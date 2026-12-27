@@ -196,16 +196,16 @@ test('multiple links batch each target once and run its custom GET and output po
   const app = new FineServer({ datastore: store })
   const calls: string[] = []
   const reads: string[] = []
-  const scope = store.scope
+  const { getScopedOperations } = store
 
-  spyOn(store, 'scope').mockImplementation((owner) => {
-    const operations = scope(owner)
-    const { get, getMany } = operations
+  spyOn(store, 'getScopedOperations').mockImplementation((owner) => {
+    const operations = getScopedOperations(owner)
+    const { get, getByIds } = operations
 
-    operations.getMany = (name, ids) => {
+    operations.getByIds = (name, ids) => {
       calls.push(`${name}:${ids.length}`)
 
-      return getMany(name, ids)
+      return getByIds(name, ids)
     }
     operations.get = (name, id) => {
       calls.push(`single ${name}`)
@@ -246,7 +246,7 @@ test('multiple links batch each target once and run its custom GET and output po
   await app.open()
   const alice = crypto.randomUUID()
   const bob = crypto.randomUUID()
-  const records = scope({ solo: true })
+  const records = getScopedOperations({ solo: true })
 
   await records.create('people', { id: alice, name: 'Alice' })
   await records.create('people', { id: bob, name: 'Bob' })

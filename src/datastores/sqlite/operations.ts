@@ -1,0 +1,160 @@
+import type { Database } from 'bun:sqlite'
+
+import type { DatastoreOperations, DatastoreScope } from '../datastore.ts'
+import { InputValidationError } from '#errors'
+import { DatastoreRecord, ListPage } from '../datastore.ts'
+import { buildListQuery } from './query-builder.ts'
+import { query, validateIdentifier } from './sql.ts'
+
+/** Only an explicit Solo scope may use the empty owner key. */
+function resolveOwnerKey(scope: DatastoreScope) {
+  if (scope && typeof scope === 'object' && !Array.isArray(scope) && Reflect.ownKeys(scope).length === 1) {
+    if (Object.hasOwn(scope, 'solo') && scope.solo === true) return ''
+    if (Object.hasOwn(scope, 'tenantId')) return validateIdentifier(scope.tenantId ?? '')
+  }
+
+  throw new TypeError('Expected an explicit Solo or tenant scope')
+}
+
+type StoredRow = { document: string }
+
+/** Validate before writing and verify that serialization preserves record identity. */
+function serialize(db: Database, record: DatastoreRecord) {
+  let id: string
+  let document: string
+
+  try {
+    id = DatastoreRecord.parse(record).id
+    document = JSON.stringify(record)
+
+    // A getter or toJSON can change the payload after validation. Never bind an ID from a later read.
+    const stored = JSON.parse(document)
+
+    if (stored.id !== id || Object.hasOwn(stored, 'tenantId')) throw new TypeError('Inconsistent record identity')
+  } catch (cause) {
+    const error = new InputValidationError(422, 'invalid datastore record')
+
+    error.cause = cause
+
+    throw error
+  }
+
+  if (!query(() => db.query('SELECT 1 WHERE json_valid(?)').get(document))) {
+    throw new InputValidationError(422, 'record is nested too deeply')
+  }
+
+  return { id, document }
+}
+
+/** Create the records table only on first use so opening a connection requires no write lock. */
+export function prepareRecords(db: Database) {
+  query(() =>
+    db.run(`CREATE TABLE IF NOT EXISTS fine_records (
+      collection TEXT NOT NULL,
+      owner TEXT NOT NULL,
+      id TEXT NOT NULL,
+      document TEXT NOT NULL,
+      PRIMARY KEY (collection, owner, id)
+    ) STRICT`),
+  )
+}
+
+/** Keep each operation bound to its original owner even when callers detach it. */
+export class SqliteOperations implements DatastoreOperations {
+  readonly #owner: string
+  readonly #connection: () => Database
+
+  /** Resolve the owner once and defer database access until the first operation. */
+  constructor(connection: () => Database, scope: DatastoreScope) {
+    this.#owner = resolveOwnerKey(scope)
+    this.#connection = connection
+  }
+
+  /** Insert without replacing an existing record. */
+  readonly create: DatastoreOperations['create'] = async (collection, record) => {
+    const db = this.#connection()
+    const { id, document } = serialize(db, record)
+
+    query(() =>
+      db
+        .query('INSERT INTO fine_records (collection, owner, id, document) VALUES (?, ?, ?, ?)')
+        .run(validateIdentifier(collection), this.#owner, id, document),
+    )
+  }
+
+  /** Treat records outside the scope as missing. */
+  readonly get: DatastoreOperations['get'] = async (collection, id) => {
+    const db = this.#connection()
+    const row = query(() =>
+      db
+        .query<StoredRow, string[]>('SELECT document FROM fine_records WHERE collection = ? AND owner = ? AND id = ?')
+        .get(validateIdentifier(collection), this.#owner, validateIdentifier(id)),
+    )
+
+    return row ? JSON.parse(row.document) : null
+  }
+
+  /** Bind one JSON array so even large batches use a fixed number of SQLite parameters. */
+  readonly getByIds: DatastoreOperations['getByIds'] = async (collection, ids) => {
+    const db = this.#connection()
+
+    if (!Array.isArray(ids)) throw new TypeError('Expected an array of IDs')
+    const keys = Array.from(ids, validateIdentifier)
+    const rows = query(() =>
+      db
+        .query<StoredRow & { id: string }, string[]>(
+          `SELECT id, document FROM fine_records WHERE collection = ? AND owner = ?
+            AND id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(validateIdentifier(collection), this.#owner, JSON.stringify(keys)),
+    )
+
+    return new Map(rows.map(({ id, document }) => [id, JSON.parse(document)]))
+  }
+
+  /** Read the page and total in one transaction, keeping rowid as the final tie-breaker. */
+  readonly list: DatastoreOperations['list'] = async (collection, page) => {
+    const db = this.#connection()
+    const parsed = ListPage.safeParse(page)
+
+    if (!parsed.success) throw new InputValidationError(422, 'invalid list page')
+
+    const { offset, limit } = parsed.data
+    const { pageQuery, countQuery, values, paths } = buildListQuery(collection, this.#owner, parsed.data)
+
+    return query(() =>
+      db.transaction(() => {
+        const rows = db.query<StoredRow, (string | number)[]>(pageQuery).all(...values, ...paths, limit, offset)
+        const count = db.query<{ total: number }, string[]>(countQuery).get(...values)
+
+        return { records: rows.map((row) => JSON.parse(row.document)), total: count?.total ?? 0 }
+      })(),
+    )
+  }
+
+  /** Compare and replace in one statement so a stale writer cannot overwrite a newer document. */
+  readonly update: DatastoreOperations['update'] = async (collection, next, expected) => {
+    const db = this.#connection()
+    const { id, document } = serialize(db, next)
+    const result = query(() =>
+      db
+        .query(`UPDATE fine_records SET document = ?
+            WHERE collection = ? AND owner = ? AND id = ? AND document = ?`)
+        .run(document, validateIdentifier(collection), this.#owner, id, serialize(db, expected).document),
+    )
+
+    return result.changes > 0
+  }
+
+  /** Remove a record only from this scope. */
+  readonly delete: DatastoreOperations['delete'] = async (collection, id) => {
+    const db = this.#connection()
+    const result = query(() =>
+      db
+        .query('DELETE FROM fine_records WHERE collection = ? AND owner = ? AND id = ?')
+        .run(validateIdentifier(collection), this.#owner, validateIdentifier(id)),
+    )
+
+    return result.changes > 0
+  }
+}

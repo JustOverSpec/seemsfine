@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 
-import type { Datastore, DatastoreScope, GenericOperations } from 'seemsfine/datastores'
+import type { Datastore, DatastoreOperations, DatastoreScope } from 'seemsfine/datastores'
 
 import { DatastoreRecord, openDatastore } from '#datastores'
 import { ConnectionError, InputValidationError } from '#errors'
@@ -10,22 +10,22 @@ import { getConfig } from '#services'
 if (getConfig().sqlitePath !== ':memory:') throw new Error('Record tests require FINE_SQLITE_PATH=:memory:')
 
 let store: Datastore
-let solo: GenericOperations
-let blue: GenericOperations
-let green: GenericOperations
+let solo: DatastoreOperations
+let blue: DatastoreOperations
+let green: DatastoreOperations
 
 beforeEach(async () => {
   store = await openDatastore()
-  solo = store.scope({ solo: true })
-  blue = store.scope({ tenantId: 'blue' })
-  green = store.scope({ tenantId: 'green' })
+  solo = store.getScopedOperations({ solo: true })
+  blue = store.getScopedOperations({ tenantId: 'blue' })
+  green = store.getScopedOperations({ tenantId: 'green' })
 })
 
 afterEach(() => store.close())
 
 test('record access requires an explicit Solo or tenant scope', () => {
-  expect(store.scope({ solo: true })).toBeDefined()
-  expect(store.scope({ tenantId: 'blue' })).toBeDefined()
+  expect(store.getScopedOperations({ solo: true })).toBeDefined()
+  expect(store.getScopedOperations({ tenantId: 'blue' })).toBeDefined()
   expect(store).not.toHaveProperty('get')
 
   for (const invalid of [
@@ -40,18 +40,18 @@ test('record access requires an explicit Solo or tenant scope', () => {
     { tenantId: '\0' },
     { tenantId: '\ud800' },
   ]) {
-    expect(() => store.scope(invalid as DatastoreScope)).toThrow(TypeError)
+    expect(() => store.getScopedOperations(invalid as DatastoreScope)).toThrow(TypeError)
   }
 })
 
 test('a scope captures its tenant and isolates IDs by owner and collection', async () => {
   const owner = { tenantId: 'blue' }
-  const captured = store.scope(owner)
+  const captured = store.getScopedOperations(owner)
   const note = { id: 'same', tags: [null, 'abc'], data: { count: 0, active: true } }
 
   owner.tenantId = 'green'
   await captured.create('notes', note)
-  expect(await store.scope({ tenantId: 'blue' }).get('notes', 'same')).toEqual(note)
+  expect(await store.getScopedOperations({ tenantId: 'blue' }).get('notes', 'same')).toEqual(note)
   expect(await green.get('notes', 'same')).toBeNull()
   expect(await solo.get('notes', 'same')).toBeNull()
   expect(await captured.get('archive', 'same')).toBeNull()
@@ -76,12 +76,12 @@ test('a batch returns each requested record once within its collection and owner
   await green.create('notes', { id: 'same', label: 'green' })
   await green.create('notes', { id: 'other' })
   await blue.create('archive', { id: 'archived' })
-  const batch = await blue.getMany('notes', ['other', first.id, second.id, first.id, 'archived', 'missing'])
+  const batch = await blue.getByIds('notes', ['other', first.id, second.id, first.id, 'archived', 'missing'])
 
   expect(batch.size).toBe(2)
   expect(batch.get(first.id)).toEqual(first)
   expect(batch.get(second.id)).toEqual(second)
-  expect(await blue.getMany('notes', [])).toEqual(new Map())
+  expect(await blue.getByIds('notes', [])).toEqual(new Map())
 })
 
 test('batch reads validate each ID and bind only those IDs, even if the array defines toJSON', async () => {
@@ -89,16 +89,16 @@ test('batch reads validate each ID and bind only those IDs, even if the array de
 
   await solo.create('notes', { id: 'requested' })
   await solo.create('notes', { id: 'other' })
-  expect([...(await solo.getMany('notes', ids)).keys()]).toEqual(['requested'])
+  expect([...(await solo.getByIds('notes', ids)).keys()]).toEqual(['requested'])
 
   for (const invalid of [[''], ['a', ' '], ['b\0'], ['\ud800'], [1], Array<string>(1), 'a']) {
-    await expect(solo.getMany('notes', invalid as string[])).rejects.toBeInstanceOf(TypeError)
+    await expect(solo.getByIds('notes', invalid as string[])).rejects.toBeInstanceOf(TypeError)
   }
 })
 
 test('detached operations retain the original scope even with a different receiver', async () => {
-  const { scope } = store
-  const bound = scope({ tenantId: 'blue' })
+  const { getScopedOperations } = store
+  const bound = getScopedOperations({ tenantId: 'blue' })
   const { create, get } = bound
   const note = { id: 'a' }
 
@@ -318,7 +318,7 @@ test('a custom JSON encoding or inherited ID cannot change stored identity', asy
 test('closed connections reject scoped operations with ConnectionError', async () => {
   await store.close()
   await expect(solo.get('notes', 'a')).rejects.toBeInstanceOf(ConnectionError)
-  await expect(solo.getMany('notes', [])).rejects.toBeInstanceOf(ConnectionError)
+  await expect(solo.getByIds('notes', [])).rejects.toBeInstanceOf(ConnectionError)
   await expect(solo.create('notes', { id: 'b' })).rejects.toBeInstanceOf(ConnectionError)
   await expect(store.enforceUnique('notes', [])).rejects.toBeInstanceOf(ConnectionError)
 })

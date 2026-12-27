@@ -2,14 +2,15 @@ import { Database } from 'bun:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-import type { Datastore } from '../contract.ts'
+import type { Datastore } from '../datastore.ts'
 import { ConnectionError } from '#errors'
 import { getConfig } from '#services'
-import { enforceUnique, prepareRecords, scopedOperations } from './records.ts'
+import { prepareRecords, SqliteOperations } from './operations.ts'
 import { enforceRelationships } from './relationships.ts'
+import { enforceUnique } from './unique.ts'
 
 /** Retain the underlying failure for server diagnostics. */
-function connectionError(cause: unknown) {
+function createConnectionError(cause: unknown) {
   const error = new ConnectionError()
 
   error.cause = cause
@@ -45,22 +46,22 @@ export class SqliteDatastore implements Datastore {
       db.query('PRAGMA schema_version').get()
     } catch (cause) {
       db?.close()
-      throw connectionError(cause)
+      throw createConnectionError(cause)
     }
 
     this.#db = db
   }
 
   /** Existing scopes must also stop working after the connection closes. */
-  #connection() {
+  #getOpenConnection() {
     if (this.#closed) throw new ConnectionError()
 
     return this.#db
   }
 
   /** Prepare the records table once, on the first operation that requires it. */
-  #recordConnection() {
-    const db = this.#connection()
+  #getRecordConnection() {
+    const db = this.#getOpenConnection()
 
     if (!this.#recordsReady) {
       prepareRecords(db)
@@ -71,20 +72,20 @@ export class SqliteDatastore implements Datastore {
   }
 
   /** Bind an immutable owner key without doing I/O. */
-  readonly scope: Datastore['scope'] = (owner) => {
-    this.#connection()
+  readonly getScopedOperations: Datastore['getScopedOperations'] = (owner) => {
+    this.#getOpenConnection()
 
-    return scopedOperations(() => this.#recordConnection(), owner)
+    return new SqliteOperations(() => this.#getRecordConnection(), owner)
   }
 
   /** Install the relationship rules for all registered source collections together. */
   readonly enforceRelationships: NonNullable<Datastore['enforceRelationships']> = async (collections) => {
-    enforceRelationships(this.#recordConnection(), collections)
+    enforceRelationships(this.#getRecordConnection(), collections)
   }
 
   /** Install persistent per-owner constraints on the shared collection. */
   readonly enforceUnique: Datastore['enforceUnique'] = async (collection, fields) => {
-    enforceUnique(this.#recordConnection(), collection, fields)
+    enforceUnique(this.#getRecordConnection(), collection, fields)
   }
 
   /** Check that SQLite can still execute a statement. */
@@ -92,7 +93,7 @@ export class SqliteDatastore implements Datastore {
     try {
       this.#db.query('SELECT 1').get()
     } catch (cause) {
-      throw connectionError(cause)
+      throw createConnectionError(cause)
     }
   }
 

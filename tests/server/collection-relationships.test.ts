@@ -170,8 +170,8 @@ test('Multi resolves references within the request tenant regardless of registra
 
 test('startup rejects a datastore that cannot enforce declared relationships', async () => {
   const datastore = createSqliteDatastore(':memory:')
-  const { close, scope, enforceUnique, ping } = datastore
-  const app = new FineServer({ datastore: { close, scope, enforceUnique, ping } })
+  const { close, getScopedOperations, enforceUnique, ping } = datastore
+  const app = new FineServer({ datastore: { close, getScopedOperations, enforceUnique, ping } })
 
   app.register(locations)
   app.register(new Collection({ name: 'rooms', schema: Resource, parent: locations }))
@@ -257,7 +257,7 @@ test('a nested record follows its parent cascade and a separate nullable referen
     expect((await app.request(`/stylists/${stylistId}`, { method: 'DELETE' })).status).toBe(204)
     expect(await (await app.request(`${path}/${id}`)).json()).toMatchObject({ data: { id, stylistId: null } })
     expect((await app.request(`/sites/${location}`, { method: 'DELETE' })).status).toBe(204)
-    expect(await app.datastore.scope({ solo: true }).get('bookings', id)).toBeNull()
+    expect(await app.datastore.getScopedOperations({ solo: true }).get('bookings', id)).toBeNull()
   } finally {
     await app.close()
   }

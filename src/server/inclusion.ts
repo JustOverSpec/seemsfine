@@ -3,7 +3,7 @@ import { matchedRoutes } from 'hono/route'
 import { z } from 'zod'
 
 import type { ParentIds } from '#controllers'
-import type { DatastoreRecord, GenericOperations } from '#datastores'
+import type { DatastoreOperations, DatastoreRecord } from '#datastores'
 import type { Domain, RequestContext } from '#middleware'
 import type { Selection } from '#web'
 import type { Collection } from './collection.ts'
@@ -26,7 +26,7 @@ type Read = {
 const idSchema = z.uuid()
 
 /** Use stored ancestor IDs to reconstruct each target route, even for references into a separate hierarchy. */
-async function itemPaths(operations: GenericOperations, target: Collection, rows: Map<string, DatastoreRecord>) {
+async function itemPaths(operations: DatastoreOperations, target: Collection, rows: Map<string, DatastoreRecord>) {
   const paths = new Map<string, string>()
   const current = new Map(rows)
 
@@ -52,7 +52,7 @@ async function itemPaths(operations: GenericOperations, target: Collection, rows
 
     child = child.parent
     if (!child.parent) break
-    const ancestors = await operations.getMany(child.name, [...new Set(parents.values())])
+    const ancestors = await operations.getByIds(child.name, [...new Set(parents.values())])
 
     for (const [id, parent] of parents) {
       const row = ancestors.get(parent)
@@ -120,7 +120,7 @@ export class Inclusion<D extends Domain> {
     const route = matchedRoutes(c)[c.req.routeIndex]
 
     if (!route || !app.routes.includes(route)) throw new HTTPException(403)
-    const operations = c.var.getDatastore().scope(Controller.resolveTenantScope(c))
+    const operations = c.var.getDatastore().getScopedOperations(Controller.resolveTenantScope(c))
 
     for (const [target, links] of Map.groupBy(includes, ([, link]) => link.target)) {
       const ids = new Set<string>()
@@ -134,7 +134,7 @@ export class Inclusion<D extends Domain> {
       }
 
       if (!ids.size && (await this.policies.get(target)?.(c, 'read')) !== true) throw new HTTPException(403)
-      const rows = ids.size ? await operations.getMany(target.name, [...ids]) : new Map<string, DatastoreRecord>()
+      const rows = ids.size ? await operations.getByIds(target.name, [...ids]) : new Map<string, DatastoreRecord>()
       const related = new Map<string, Data>()
       const paths = await itemPaths(operations, target, rows)
 

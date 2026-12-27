@@ -78,7 +78,7 @@ test('nested lists apply parent and client filters before counting and paging', 
   expect(await conflicting.json()).toMatchObject({ data: [], meta: { pagination: { totalItems: 0 } } })
   const foreign = crypto.randomUUID()
 
-  await app.datastore.scope({ tenantId: 'other' }).create('locations', { id: foreign })
+  await app.datastore.getScopedOperations({ tenantId: 'other' }).create('locations', { id: foreign })
   expect((await app.request(`/locations/${foreign}/bookings`)).status).toBe(404)
 })
 

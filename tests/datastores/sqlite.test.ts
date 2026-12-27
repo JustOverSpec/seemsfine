@@ -134,7 +134,7 @@ test('record operations retain SQL failure details as a query error cause', asyn
   const store = createSqliteDatastore(file.path)
 
   try {
-    const records = store.scope({ solo: true })
+    const records = store.getScopedOperations({ solo: true })
 
     await expect(records.get('notes', 'a')).rejects.toMatchObject({ name: 'QueryError', cause: expect.any(Error) })
   } finally {
@@ -151,8 +151,8 @@ test('connections share atomic uniqueness and conditional updates across reopen'
   const next = { id: 'a', code: 43 }
 
   try {
-    const left = first.scope(owner)
-    const right = second.scope(owner)
+    const left = first.getScopedOperations(owner)
+    const right = second.getScopedOperations(owner)
 
     await first.enforceUnique('notes', ['code'])
     await left.create('notes', original)
@@ -171,7 +171,7 @@ test('connections share atomic uniqueness and conditional updates across reopen'
   const reopened = createSqliteDatastore(file.path)
 
   try {
-    const records = reopened.scope(owner)
+    const records = reopened.getScopedOperations(owner)
 
     expect(await records.get('notes', 'a')).toEqual(next)
     await expect(records.create('notes', { id: 'b', code: 43 })).rejects.toMatchObject({ detail: 'code' })
@@ -216,7 +216,7 @@ test('binding a scope does not create tables before the first record operation',
   const store = new SqliteDatastore(file.path)
 
   try {
-    const notes = store.scope({ solo: true })
+    const notes = store.getScopedOperations({ solo: true })
     using observer = new Database(file.path)
 
     expect(observer.query("SELECT name FROM sqlite_schema WHERE type = 'table'").all()).toEqual([])
@@ -230,7 +230,7 @@ test('SQLite refuses records that exceed its JSON nesting limit', async () => {
   const store = new SqliteDatastore(':memory:')
 
   try {
-    const notes = store.scope({ solo: true })
+    const notes = store.getScopedOperations({ solo: true })
     const nested = JSON.parse('['.repeat(1500) + ']'.repeat(1500))
 
     await expect(notes.create('notes', { id: 'a', nested })).rejects.toBeInstanceOf(InputValidationError)
@@ -262,7 +262,7 @@ test('relationships survive a new connection and unchanged rules need no write l
   const reopened = createSqliteDatastore(file.path)
 
   try {
-    const records = reopened.scope({ solo: true })
+    const records = reopened.getScopedOperations({ solo: true })
 
     await expect(records.create('notes', { id: 'n', folderId: 'missing' })).rejects.toMatchObject({ status: 404 })
     using writer = new Database(file.path)

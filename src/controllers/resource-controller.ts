@@ -1,11 +1,11 @@
 import { HTTPException } from 'hono/http-exception'
 
-import type { DatastoreRecord, DatastoreScope, GenericOperations } from '#datastores'
+import type { DatastoreOperations, DatastoreRecord, DatastoreScope } from '#datastores'
 import type { Domain, RequestContext } from '#middleware'
 import type { QueryParams } from '#models'
 import type { Collection, ResourceModel } from '#server'
 import type { ControllerContext, Parent, ParentIds } from './base-controller.ts'
-import { isIdentifier } from '#datastores/contract'
+import { isIdentifier } from '#datastores/datastore'
 import { RecordNotFoundError } from '#errors'
 import { getConfig } from '#services'
 import { BaseController, requireRecordId } from './base-controller.ts'
@@ -63,11 +63,11 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
 
   /** Scope datastore access per request so the shared controller never retains a tenant. */
   protected getScopedOperations<D extends Domain>(c: ControllerContext<D>) {
-    return c.var.getDatastore().scope(ResourceController.resolveTenantScope(c))
+    return c.var.getDatastore().getScopedOperations(ResourceController.resolveTenantScope(c))
   }
 
   /** Verify the full chain so an existing parent cannot be used under an unrelated ancestor. */
-  protected async resolveAndVerifyParent(operations: GenericOperations, parents: ParentIds) {
+  protected async resolveAndVerifyParent(operations: DatastoreOperations, parents: ParentIds) {
     let link: Parent | undefined
     let child: Collection = this.collection
 

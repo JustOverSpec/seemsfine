@@ -1,12 +1,12 @@
 import type { Database } from 'bun:sqlite'
 
 import { ConstraintViolationError } from '#errors'
-import { Relationship } from '../contract.ts'
-import { encodeName, fieldPath, identifier, query, sqlText } from './records.ts'
+import { Relationship } from '../datastore.ts'
+import { buildFieldPath, encodeName, query, quoteSqlText, validateIdentifier } from './sql.ts'
 
 /** Use the same predicate on existing rows and incoming writes. SQLite can coerce numeric IDs to text. */
-function invalidTarget(rule: Relationship) {
-  const path = sqlText(fieldPath(rule.field))
+function buildInvalidTargetPredicate(rule: Relationship) {
+  const path = quoteSqlText(buildFieldPath(rule.field))
   const type = `json_type(NEW.document, ${path})`
   const checks = []
 
@@ -14,7 +14,7 @@ function invalidTarget(rule: Relationship) {
   if (rule.nullable) checks.push(`${type} IS NOT 'null'`)
   checks.push(`NOT EXISTS (
     SELECT 1 FROM fine_records AS target
-    WHERE target.collection = ${sqlText(identifier(rule.target))} AND target.owner = NEW.owner
+    WHERE target.collection = ${quoteSqlText(validateIdentifier(rule.target))} AND target.owner = NEW.owner
       AND ${type} = 'text' AND target.id = NEW.document ->> ${path}
   )`)
 
@@ -53,20 +53,22 @@ function prepareDeleteGuard(db: Database) {
 }
 
 /** Cascade first, then clear every matching nullable link on each remaining record in one write. */
-function deleteTriggers(source: string, prefix: string, rules: readonly Relationship[]) {
+function buildDeleteTriggers(source: string, prefix: string, rules: readonly Relationship[]) {
   const triggers = []
 
   for (const [target, links] of Map.groupBy(rules, (rule) => rule.target)) {
     const name = `${prefix}delete_${encodeName(target)}`
-    const when = `DELETE ON fine_records WHEN OLD.collection = ${sqlText(target)}`
+    const when = `DELETE ON fine_records WHEN OLD.collection = ${quoteSqlText(target)}`
     const actions = []
 
     for (const policy of ['cascade', 'setNull']) {
-      const paths = links.filter((rule) => rule.onDelete === policy).map((rule) => sqlText(fieldPath(rule.field)))
+      const paths = links
+        .filter((rule) => rule.onDelete === policy)
+        .map((rule) => quoteSqlText(buildFieldPath(rule.field)))
 
       if (!paths.length) continue
       const matches = paths.map((path) => `document ->> ${path} = OLD.id`).join(' OR ')
-      const where = `collection = ${sqlText(source)} AND owner = OLD.owner AND (${matches})`
+      const where = `collection = ${quoteSqlText(source)} AND owner = OLD.owner AND (${matches})`
 
       if (policy === 'cascade') {
         actions.push(`DELETE FROM fine_records WHERE ${where};`)
@@ -85,8 +87,8 @@ function deleteTriggers(source: string, prefix: string, rules: readonly Relation
 }
 
 /** Each managed collection owns its outgoing rules, including the triggers that run on its targets. */
-function definitions(source: string, input: readonly Relationship[]) {
-  const prefix = `fine_links_${encodeName(identifier(source))}_`
+function buildRelationshipDefinitions(source: string, input: readonly Relationship[]) {
+  const prefix = `fine_links_${encodeName(validateIdentifier(source))}_`
   const { success, data: rules } = Relationship.array().safeParse(input)
 
   if (
@@ -96,31 +98,31 @@ function definitions(source: string, input: readonly Relationship[]) {
   ) {
     throw new TypeError(`Invalid relationships for ${source}`)
   }
-  const checks = rules.map(invalidTarget).join(' OR ')
-  const triggers = new Set(deleteTriggers(source, prefix, rules))
+  const checks = rules.map(buildInvalidTargetPredicate).join(' OR ')
+  const triggers = new Set(buildDeleteTriggers(source, prefix, rules))
   const parent = rules.find((rule) => rule.parent)
 
   if (parent) {
-    const path = sqlText(fieldPath(parent.field))
+    const path = quoteSqlText(buildFieldPath(parent.field))
 
     triggers.add(`CREATE TRIGGER ${prefix}parent BEFORE UPDATE ON fine_records
-      WHEN NEW.collection = ${sqlText(source)} AND OLD.document -> ${path} IS NOT NEW.document -> ${path}
+      WHEN NEW.collection = ${quoteSqlText(source)} AND OLD.document -> ${path} IS NOT NEW.document -> ${path}
       BEGIN SELECT RAISE(ABORT, 'fine_relationship_conflict'); END`)
   }
 
   if (checks) {
     // A cascading delete may still be clearing a second link on the same row. Only changed links need a new lookup.
     const updates = rules.map((rule) => {
-      const path = sqlText(fieldPath(rule.field))
+      const path = quoteSqlText(buildFieldPath(rule.field))
 
-      return `OLD.document -> ${path} IS NOT NEW.document -> ${path} AND ${invalidTarget(rule)}`
+      return `OLD.document -> ${path} IS NOT NEW.document -> ${path} AND ${buildInvalidTargetPredicate(rule)}`
     })
 
     triggers.add(`CREATE TRIGGER ${prefix}insert BEFORE INSERT ON fine_records
-      WHEN NEW.collection = ${sqlText(source)} AND (${checks})
+      WHEN NEW.collection = ${quoteSqlText(source)} AND (${checks})
       BEGIN SELECT RAISE(ABORT, 'fine_missing_target'); END`)
     triggers.add(`CREATE TRIGGER ${prefix}update BEFORE UPDATE ON fine_records
-      WHEN NEW.collection = ${sqlText(source)} AND (${updates.join(' OR ')})
+      WHEN NEW.collection = ${quoteSqlText(source)} AND (${updates.join(' OR ')})
       BEGIN SELECT RAISE(ABORT, 'fine_missing_target'); END`)
   }
 
@@ -129,7 +131,7 @@ function definitions(source: string, input: readonly Relationship[]) {
 
 /** Skip unchanged schemas. Recheck under a single write lock before replacing any relationship rules. */
 export function enforceRelationships(db: Database, collections: ReadonlyMap<string, readonly Relationship[]>) {
-  const wanted = Array.from(collections, ([source, rules]) => definitions(source, rules))
+  const wanted = Array.from(collections, ([source, rules]) => buildRelationshipDefinitions(source, rules))
 
   query(() => {
     const current = db.query<{ name: string; sql: string }, [string]>(
@@ -137,7 +139,7 @@ export function enforceRelationships(db: Database, collections: ReadonlyMap<stri
     )
 
     /** Compare complete definitions so changing a policy also updates an existing trigger. */
-    function changes() {
+    function getRelationshipChanges() {
       return wanted.flatMap(({ source, prefix, triggers, checks, rules }) => {
         const installed = current.all(prefix)
 
@@ -147,12 +149,12 @@ export function enforceRelationships(db: Database, collections: ReadonlyMap<stri
       })
     }
 
-    if (!changes().length) return
+    if (!getRelationshipChanges().length) return
 
     db.transaction(() => {
       prepareDeleteGuard(db)
 
-      for (const { source, triggers, checks, installed, rules } of changes()) {
+      for (const { source, triggers, checks, installed, rules } of getRelationshipChanges()) {
         if (
           checks &&
           db.query(`SELECT 1 FROM fine_records AS NEW WHERE collection = ? AND (${checks}) LIMIT 1`).get(source)
@@ -167,7 +169,7 @@ export function enforceRelationships(db: Database, collections: ReadonlyMap<stri
           db.query('INSERT INTO fine_relationships (target, source, path, policy) VALUES (?, ?, ?, ?)').run(
             target,
             source,
-            fieldPath(field),
+            buildFieldPath(field),
             onDelete,
           )
         }

@@ -159,7 +159,7 @@ test('a delayed request cannot write through a different server opened while awa
     await next.open()
     release.resolve()
     const response = await pending
-    const result = await nextStore.scope({ solo: true }).list('users', { offset: 0, limit: 10 })
+    const result = await nextStore.getScopedOperations({ solo: true }).list('users', { offset: 0, limit: 10 })
 
     expect(result.total).toBe(0)
     expect(response.ok).toBe(false)
@@ -356,7 +356,7 @@ test('GET strips legacy fields from stored records', async () => {
   const order = await createOrder()
   const legacy = { ...order, id: 'legacy', reference: 'old' }
 
-  await datastore.scope({ solo: true }).create('orders', { ...legacy, secret: 'internal' })
+  await datastore.getScopedOperations({ solo: true }).create('orders', { ...legacy, secret: 'internal' })
   expect(await (await app.request('/orders/legacy')).json()).toEqual({ data: legacy })
 })
 

@@ -15,6 +15,8 @@ These are the conventions specific to SeemsFine. See [Contributing to SeemsFine]
 
 Public visibility alone does not warrant the `Fine` prefix.
 
+Name an implementation for the capability it provides. Add a qualifier when needed to distinguish it from other implementations. For example, `SqliteOperations` implements `DatastoreOperations` for SQLite.
+
 ### Function and method names
 
 Choose names that make the purpose of a function clear at the call site. A reader should usually understand what it does without opening its implementation.
@@ -49,6 +51,7 @@ Give each class a clear, coherent responsibility. When a class combines distinct
 For example, `BaseController` implements CRUD operations and `ResourceController` supplies tenant and parent scoping rules.
 
 - Keep related behaviour together.
+- Prefer a class when several operations would otherwise share state through a closure. Store that state in private fields. For example, `SqliteOperations` keeps its owner key and connection provider in `#owner` and `#connection`. Keep stateless helpers as standalone functions.
 - Make the sequence of operations easy to follow by reading the calling method.
 - Prefer inheritance when a specialised class naturally extends the behaviour of a more general class.
 - Avoid introducing classes or abstractions solely to reduce file length.
@@ -112,7 +115,7 @@ These rules apply to the single-record and list responses. See [why we chose inl
 - Run the registered read policy in each target's GET context. When there are no target IDs, check the policy with the source context. Require explicit approval even for an empty list or null links.
 - Reject expansions with `403` when an outer Hono app copies the routes with `route()`. Internal reads cannot run the outer middleware. For proxies or forwarded fetch requests, enforce access on `FineServer` itself.
 - Return `422` for repeated `include` parameters, malformed paths and unknown, hidden or replaced links. Treat `include=` as no expansion.
-- Custom datastores must implement `GenericOperations.getMany(collection, ids)` and return a map of found records keyed by ID within the current owner scope.
+- Custom datastores must implement `DatastoreOperations.getByIds(collection, ids)` and return a map of found records keyed by ID within the current owner scope.
 
 Nested inclusion and normalized responses are deferred. OpenAPI will describe the same HTTP contract for tools and agents.
 

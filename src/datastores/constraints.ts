@@ -1,20 +1,20 @@
 import { z } from 'zod'
 
 import type { ResourceFieldConstraints } from '#models'
-import type { Datastore } from './contract.ts'
+import type { Datastore } from './datastore.ts'
 import { UniqueConstraint, UniqueOptions } from '#models'
 
 /** A wrapper may override a nested mark. For a transform prefer the stored output's mark. */
-function uniqueMark(schema: z.core.$ZodType): ResourceFieldConstraints['unique'] {
+function resolveUniqueConstraint(schema: z.core.$ZodType): ResourceFieldConstraints['unique'] {
   const mark = z.globalRegistry.get(schema)?.constraints?.unique
 
   if (mark !== undefined) return mark
 
   const { def } = (schema as z.core.$ZodTypes)._zod
 
-  if (def.type === 'pipe') return uniqueMark(def.out) ?? uniqueMark(def.in)
+  if (def.type === 'pipe') return resolveUniqueConstraint(def.out) ?? resolveUniqueConstraint(def.in)
 
-  return 'innerType' in def ? uniqueMark(def.innerType) : undefined
+  return 'innerType' in def ? resolveUniqueConstraint(def.innerType) : undefined
 }
 
 /** Validate direct datastore calls before changing any indexes. */
@@ -34,7 +34,7 @@ export function validateUnique(constraints: readonly (string | UniqueConstraint)
 }
 
 /** Apply each resource's unique rules, including an empty list to remove obsolete constraints. */
-export async function ensureConstraints(
+export async function enforceUniqueConstraints(
   datastore: Datastore,
   collections: ReadonlyMap<string, { schema: z.ZodObject }>,
 ) {
@@ -42,7 +42,7 @@ export async function ensureConstraints(
     const fields: (string | UniqueConstraint)[] = []
 
     for (const [field, schema] of Object.entries(model.shape)) {
-      const mark = uniqueMark(schema)
+      const mark = resolveUniqueConstraint(schema)
 
       if (mark === undefined || mark === false) continue
       if (mark !== true && !UniqueOptions.safeParse(mark).success)

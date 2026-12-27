@@ -10,7 +10,7 @@ import type { Logger } from '../logging/logger.ts'
 import type { Collection } from './collection.ts'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
-import { ensureConstraints } from '#datastores/constraints'
+import { enforceUniqueConstraints } from '#datastores/constraints'
 import { ConfigurationError, OutputValidationError } from '#errors'
 import { domain, requestContext } from '#middleware'
 import { getConfig, getDatastore, getLogger } from '#services'
@@ -277,7 +277,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
         throw new TypeError('The datastore cannot enforce relationships')
       }
 
-      await ensureConstraints(datastore, this.#collections)
+      await enforceUniqueConstraints(datastore, this.#collections)
       if (relationships.size) await datastore.enforceRelationships?.(relationships)
     } catch (error) {
       if (!this.#supplied) await datastore.close()
