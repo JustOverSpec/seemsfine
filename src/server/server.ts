@@ -1,19 +1,16 @@
-import type { MiddlewareHandler } from 'hono'
 import { Hono } from 'hono'
-import { every } from 'hono/combine'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
 import type { Datastore, Relationship } from '#datastores'
-import type { FineLogger } from '#logging'
 import type { RequestContext, ServerEnv } from '#middleware'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
 import { enforceUniqueConstraints } from '#datastores/constraints'
 import { OutputValidationError } from '#errors'
-import { domain, requestContext } from '#middleware'
+import { domain, httpLogging, requestContext } from '#middleware'
 import { TenantResource } from '#models'
-import { config, initializeConfig, initializeLogger, logger } from '#services'
+import { config, initializeConfig, initializeLogger, log } from '#services'
 import {
   handleError,
   handleNotFound,
@@ -45,9 +42,7 @@ type ServerOptions = ConstructorParameters<typeof Hono>[0] & {
 }
 
 type ServerServices = {
-  logger: FineLogger
   datastore: Datastore
-  middleware: MiddlewareHandler
 }
 
 const tenants = new Collection({
@@ -81,7 +76,16 @@ export class FineServer extends Hono<ServerEnv> {
         return services.datastore
       })
 
-      return services.middleware(c, next)
+      return next()
+    })
+    this.use(requestContext())
+    this.use(httpLogging)
+    const resolveDomain = domain()
+
+    this.use(async (c, next) => {
+      if (config.deploymentMode === 'SOLO') return next()
+
+      return resolveDomain(c, next)
     })
 
     const management = this.#collectionHandlers(tenants, authorizeTenants)
@@ -254,7 +258,7 @@ export class FineServer extends Hono<ServerEnv> {
   get logger() {
     if (!this.#servicesReady) throw new Error('Await app.open() before accessing the logger')
 
-    return this.#servicesReady.logger
+    return log
   }
 
   /** Return the active connection only after startup completes. */
@@ -318,7 +322,7 @@ export class FineServer extends Hono<ServerEnv> {
     return graph
   }
 
-  /** Prepare middleware and resource constraints before publishing the connection. */
+  /** Prepare services and resource constraints before publishing the connection. */
   async #initialize(): Promise<ServerServices> {
     if (this.#closing) await this.#closing
 
@@ -332,8 +336,6 @@ export class FineServer extends Hono<ServerEnv> {
     }
 
     await initializeLogger()
-    const context = requestContext(logger)
-    const middleware = multi ? every(context, domain()) : context
     const datastore = this.#supplied ?? (await openDatastore())
 
     try {
@@ -353,7 +355,7 @@ export class FineServer extends Hono<ServerEnv> {
 
     if (!config.serverSilentStartup) console.error('🏢 datastore ready')
 
-    return { logger, datastore, middleware }
+    return { datastore }
   }
 
   /**

@@ -6,7 +6,7 @@ import { HTTPException } from 'hono/http-exception'
 
 import type { RequestVariables } from '#middleware'
 import { BadRequestError, ConnectionError, FineError, InputValidationError } from '#errors'
-import { config } from '#services'
+import { config, log } from '#services'
 
 const bodyHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'etag', 'transfer-encoding'])
 
@@ -31,16 +31,22 @@ export function handleError<V extends RequestVariables>(error: Error, c: Context
   // Hono carries headers from a response created with this context into the replacement JSON.
   for (const name of bodyHeaders) c.header(name, undefined)
 
-  const { logger, elapsedMs } = c.var
+  const diagnostics = {
+    requestId: c.var.requestId,
+    method: c.req.method,
+    path: c.req.path,
+    elapsedMs: c.var.elapsedMs(),
+    err: error,
+  }
 
   if (error instanceof ConnectionError) {
-    const fields = { elapsedMs: elapsedMs(), err: error, status: 503 }
+    const fields = { ...diagnostics, status: 503 }
 
     if (config.datastoreConnectionErrorAction === 'exit') {
-      logger.fatal(fields, 'Datastore connection failed')
+      log.fatal(fields, 'Datastore connection failed')
       process.exit(1)
     }
-    logger.error(fields, 'Datastore connection failed')
+    log.error(fields, 'Datastore connection failed')
 
     return serviceUnavailable(c)
   }
@@ -49,7 +55,7 @@ export function handleError<V extends RequestVariables>(error: Error, c: Context
   const status = (
     Number.isInteger(declared) && declared >= 400 && declared <= 599 ? declared : 500
   ) as ContentfulStatusCode
-  const fields = { elapsedMs: elapsedMs(), err: error, status }
+  const fields = { ...diagnostics, status }
 
   const client = status < 500
   const title = (client && error.message) || STATUS_CODES[status] || 'HTTP Error'
@@ -59,8 +65,8 @@ export function handleError<V extends RequestVariables>(error: Error, c: Context
       : 'The request could not be completed'
     : 'An unexpected error occurred'
 
-  if (client) logger.warn(fields, title)
-  else logger.error(fields, title)
+  if (client) log.warn(fields, title)
+  else log.error(fields, title)
 
   if (error instanceof RequestValidationError) {
     // Custom issue messages can contain private input. Only expose the field path and issue code.

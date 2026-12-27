@@ -75,7 +75,7 @@ Export the schema and its inferred type under the same name, as in [the Order ex
 
 1. Define `Collection` in `src/server/collection.ts`. Let applications supply a resource schema and explicitly override the default validators, path and controller.
 2. Register standard collection routes directly in `FineServer.register()`, without a separate routes file.
-3. Use middleware in `src/middleware/` to set `requestId`, `logger` and `elapsedMs` on Hono's typed `Context` (`c`), plus the resolved `tenant` on Multi tenant hosts. Pass `c` straight to the controller. Resolve additional data and required tenant scope only when the operation needs them.
+3. Use middleware in `src/middleware/` to set `requestId` and `elapsedMs` on Hono's typed `Context` (`c`), plus the resolved `tenant` on Multi tenant hosts. Pass `c` straight to the controller. Resolve additional data and required tenant scope only when the operation needs them.
 4. Authorize each action explicitly and deny access by default. Resolving a domain identifies where the request belongs and grants no permissions. In Multi, derive tenant scope from the registered tenant selected by the request hostname and reject tenant operations without a valid tenant ID. Never accept tenant ownership from the request body or fall back to unscoped access.
 5. In `src/controllers/resource-controller.ts`, have `ResourceController` (exported as `Controller`) enforce tenant and parent scope. Keep request-based CRUD methods, record validation, persistence and output filtering in `src/controllers/base-controller.ts`. Expose only permitted fields and avoid reapplying transforms to stored values.
 
@@ -134,7 +134,7 @@ The server wires the parts together. Controllers use models, web helpers and dat
 | `server/` | Server lifecycle, shared services and collection registration. |
 | `web/` | Parse HTTP requests, build pagination links and response envelopes, and handle errors by translating them into HTTP responses. |
 | `datastores/` | Isolate persistence by owner and enforce constraints declared by models. Keep Hono contexts, HTTP parsing and response formatting out of this layer. |
-| `logging/` | Provide loggers and their backends. Middleware attaches the request logger. |
+| `logging/` | Provide `FineLogger` and its backends. Keep HTTP request logging in `middleware/`. |
 | `config/` | Define and validate configuration. |
 | `errors/` | Define shared error classes. |
 
@@ -152,7 +152,7 @@ Use [standalone initialization](README.md#startup-and-shared-services) for scrip
 
 ## Configuration
 
-Import `config`, `logger` and `datastore` directly from `#services` inside the framework, including service providers, and from `seemsfine/services` in applications. Keep named imports live and read properties only after the corresponding startup step. Avoid capturing service references during module evaluation or passing configuration through parameters. The existing `config` exports from `seemsfine` and `seemsfine/config` share the same binding.
+Import `config`, `log` and `datastore` directly from `#services` inside the framework, including service providers, and from `seemsfine/services` in applications. Keep named imports live and read properties only after the corresponding startup step. Avoid capturing service references during module evaluation or passing configuration through parameters. The existing `config` exports from `seemsfine` and `seemsfine/config` share the same binding.
 
 Explicit configuration initialization validates the whole environment with `new FineConfig()`, freezes the shared settings and prints the optional startup report once. Define each deployment setting’s environment variable, property name, schema and default in [deployment.ts](src/config/deployment.ts). Reserve function parameters for caller choices, request data and dependencies.
 

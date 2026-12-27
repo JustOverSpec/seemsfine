@@ -233,7 +233,7 @@ Importing SeemsFine and constructing a server leave the environment untouched. C
 
 ```ts
 import { FineServer } from 'seemsfine'
-import { config, datastore, logger } from 'seemsfine/services'
+import { config, datastore, log } from 'seemsfine/services'
 
 const app = new FineServer()
 
@@ -241,13 +241,13 @@ await app.open()
 
 try {
   await datastore.ping()
-  logger.info({ mode: config.deploymentMode }, 'Database connected')
+  log.info({ mode: config.deploymentMode }, 'Database connected')
 } finally {
   await app.close()
 }
 ```
 
-These named imports are live bindings. Replace `getConfig()` with `config`, `await getLogger()` with `logger` and `getDatastore()` with `datastore`. Reading a service property before initialization throws. The frozen configuration and logger stay available across server restarts. The datastore becomes available after a successful open and lasts until shutdown begins. Don't save a copy of the connection across restarts. Only one server can be active at a time. If you supplied its datastore, close that connection yourself.
+These named imports are live bindings. Replace `getConfig()` with `config`, `await getLogger()` with `log` and `getDatastore()` with `datastore`. Reading a service property before initialization throws. The frozen configuration and logger stay available across server restarts. The datastore becomes available after a successful open and lasts until shutdown begins. Don't save a copy of the connection across restarts. Only one server can be active at a time. If you supplied its datastore, close that connection yourself.
 
 For a standalone script, import `initializeConfig` or `initializeLogger` from `seemsfine/services`. Call `initializeConfig()` for settings alone or `await initializeLogger()` for both settings and logging. Neither opens a database. For a separate connection, import `openDatastore` from `seemsfine/datastores`, call `const store = await openDatastore()` and close it with `await store.close()`. This initializes configuration and leaves the server's shared datastore binding alone.
 
@@ -255,11 +255,13 @@ If you open SQLite with an explicit path, you can use a Solo scope without loadi
 
 ### Logging
 
-After startup, `logger` and `app.logger` share a `FineLogger`. In a handler, use [`c.var.logger`](examples/03-request-context.ts) to include the request ID, method and path. Both support `logger.info('Ready')` and `logger.info({ orderId: 42 }, 'Loading order')`. Caller fields cannot replace the process instance ID or the bound request fields.
+After startup, `log` and `app.logger` share a `FineLogger`. Use `log.info('Ready')` for a message or `log.info({ orderId: 42 }, 'Loading order')` to include fields.
 
-If the fields object has a `toJSON()` method, `FineLogger` uses its result before adding trusted metadata. If the method throws or returns an array, `null` or a primitive, the entry keeps the message and trusted metadata only. Nested values retain the backend’s usual serialization.
+HTTP middleware logs each completed request at `info` with `requestId`, `method`, `path`, `status` and `duration` in milliseconds. The error handler logs exceptions separately. To match an application log to a request, [include the request ID](examples/03-request-context.ts) explicitly, as in `log.info({ requestId: c.var.requestId, orderId }, 'Loading order')`.
 
-For an independent logger, import `FineLogger` from `seemsfine` and call `const log = await FineLogger.create()`. This initializes configuration and loads the selected backend without publishing the shared logger. Use `log.forRequest({ requestId, method, path })` to bind request fields without changing the original logger. `FineLogger.from(existingLogger)` adapts a supplied six-method logger without loading a backend.
+Caller fields cannot replace the process instance ID. If the fields object has a `toJSON()` method, `FineLogger` uses its result before adding the instance ID. If the method throws or returns an array, `null` or a primitive, the entry keeps the message and instance ID only. Nested values retain the backend’s usual serialization.
+
+For an independent logger, import `FineLogger` from `seemsfine` and call `const independentLog = await FineLogger.create()`. This initializes configuration and loads the selected backend without publishing the shared logger.
 
 ## One server, two deployment modes
 

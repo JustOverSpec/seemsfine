@@ -1,3 +1,4 @@
+export type { LogFields } from '#logging'
 export type { RequestContext, RequestVariables, ServerEnv } from '#middleware'
 export type { CollectionOptions, ResourceModel } from './collection.ts'
 export type { CollectionAction, RegistrationOptions } from './server.ts'

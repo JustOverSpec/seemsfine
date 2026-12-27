@@ -5,7 +5,7 @@ import { runScript } from '../run-script.ts'
 /** Start a fresh application so each setting takes effect before the logger is created. */
 function runLogger(script: string, env: Record<string, string> = {}) {
   const result = runScript(
-    `import { initializeLogger, logger } from 'seemsfine/services'; await initializeLogger(); ${script}`,
+    `import { initializeLogger, log } from 'seemsfine/services'; await initializeLogger(); ${script}`,
     { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
   )
 
@@ -19,10 +19,10 @@ function runLogger(script: string, env: Record<string, string> = {}) {
 test('Pino emits JSON at info and shares one instance ID across messages', () => {
   const output = runLogger(
     `
-    const { info } = logger
-    logger.debug('hidden')
+    const { info } = log
+    log.debug('hidden')
     info({ order: 42 }, 'accepted')
-    logger.warn('delayed')
+    log.warn('delayed')
   `,
     { FINE_SERVER_LOG_LIBRARY: 'pino' },
   )
@@ -36,9 +36,9 @@ test('Pino emits JSON at info and shares one instance ID across messages', () =>
 
 test('evlog emits structured application events with literal messages and a shared instance ID', () => {
   const output = runLogger(
-    `const { info } = logger
+    `const { info } = log
      info({ order: 42 }, 'accepted {order}')
-     logger.warn('delayed')`,
+     log.warn('delayed')`,
     { FINE_SERVER_LOG_LIBRARY: 'evlog' },
   )
   const records = output.split('\n').map((line) => JSON.parse(line))
@@ -51,10 +51,10 @@ test('evlog emits structured application events with literal messages and a shar
 
 test('the default LogTape logger emits JSON at info with literal messages and structured properties', () => {
   const output = runLogger(
-    `const { info } = logger
+    `const { info } = log
      info({ order: 42 }, 'accepted {order}')
-     logger.warn('delayed')
-     logger.debug('hidden')`,
+     log.warn('delayed')
+     log.debug('hidden')`,
   )
   const records = output.split('\n').map((line) => JSON.parse(line))
 
@@ -82,12 +82,12 @@ test.each([
   ['logtape', 'silent', []],
 ] satisfies [string, string, (string | number)[]][])('%s filters messages at %s', (library, level, expected) => {
   const output = runLogger(
-    `logger.trace('trace')
-     logger.debug('debug')
-     logger.info('info')
-     logger.warn('warn')
-     logger.error('error')
-     logger.fatal('fatal')`,
+    `log.trace('trace')
+     log.debug('debug')
+     log.info('info')
+     log.warn('warn')
+     log.error('error')
+     log.fatal('fatal')`,
     { FINE_SERVER_LOG_LIBRARY: library, FINE_SERVER_LOG_LEVEL: level },
   )
 
@@ -97,7 +97,7 @@ test.each([
 test.each(['pino', 'evlog', 'logtape'])(
   '%s pretty output includes the level, message, fields and instance ID',
   (library) => {
-    const output = runLogger("logger.info({ order: 42 }, 'ready')", {
+    const output = runLogger("log.info({ order: 42 }, 'ready')", {
       FINE_SERVER_LOG_LIBRARY: library,
       FINE_SERVER_LOG_FORMAT: 'pretty',
     })
@@ -113,8 +113,8 @@ test.each(['pino', 'evlog', 'logtape'])(
 
 test.each(['pino', 'logtape', 'evlog'])('%s protects the process identity from structured fields', (library) => {
   const output = runLogger(
-    `logger.info('first')
-     logger.info(Object.freeze({ instanceId: 'caller', order: 42 }), 'second')`,
+    `log.info('first')
+     log.info(Object.freeze({ instanceId: 'caller', order: 42 }), 'second')`,
     { FINE_SERVER_LOG_LIBRARY: library },
   )
   const lines = output.split('\n')
@@ -128,11 +128,13 @@ test('standalone FineLogger instances share the process identity without publish
   const result = runScript(
     `import assert from 'node:assert/strict'
      import { FineLogger } from 'seemsfine'
-     import { logger } from 'seemsfine/services'
+     import { log } from 'seemsfine/services'
      const first = await FineLogger.create()
      const second = await FineLogger.create()
      assert.ok(first instanceof FineLogger)
-     assert.throws(() => logger.info, /initializeLogger/)
+     assert.equal('fromLogger' in FineLogger, false)
+     assert.equal('forRequest' in first, false)
+     assert.throws(() => log.info, /initializeLogger/)
      const { info } = first
      info('first')
      second.info('second')`,
@@ -147,43 +149,15 @@ test('standalone FineLogger instances share the process identity without publish
   expect(second.properties.instanceId).toBe(first.properties.instanceId)
 })
 
-test.each(['pino', 'logtape', 'evlog'])(
-  '%s snapshots only trusted request fields and keeps the same identity',
-  (library) => {
-    const output = runLogger(
-      `const request = { requestId: 'r1', method: 'GET', path: '/orders', secret: 'private', instanceId: 'fake' }
-     const { info } = logger.forRequest(request)
-     request.path = '/changed'
-     info({ order: 42, requestId: 'fake', method: 'fake', path: '/fake', instanceId: 'fake' }, 'load')
-     logger.info('outside')`,
-      { FINE_SERVER_LOG_LIBRARY: library },
-    )
-    const [entry, outside] = output.split('\n').map((line) => JSON.parse(line))
-    const request = entry.properties ?? entry
-    const application = outside.properties ?? outside
-
-    expect(request).toMatchObject({
-      instanceId: application.instanceId,
-      requestId: 'r1',
-      method: 'GET',
-      path: '/orders',
-      order: 42,
-    })
-    expect(request).not.toHaveProperty('secret')
-    expect(application).not.toHaveProperty('requestId')
-  },
-)
-
 test.each(['pino', 'logtape', 'evlog'])('%s protects metadata when fields have a custom JSON serializer', (library) => {
   const output = runLogger(
-    `const request = logger.forRequest({ requestId: 'r1', method: 'POST', path: '/orders' })
-     const fields = Object.freeze({
+    `const fields = Object.freeze({
        secret: 'private',
        /** Redact sensitive values while attempting to replace the framework fields. */
-       toJSON() { return { order: 42, requestId: 'wrong', instanceId: 'caller', toJSON: () => ({ secret: 'private' }) } },
+       toJSON() { return { order: 42, instanceId: 'caller', toJSON: () => ({ secret: 'private' }) } },
      })
-     request.info(fields, 'load')
-     logger.info({ toJSON: 'data', nested: { toJSON: () => ({ count: 3 }) } }, 'outside')`,
+     log.info(fields, 'load')
+     log.info({ toJSON: 'data', nested: { toJSON: () => ({ count: 3 }) } }, 'outside')`,
     { FINE_SERVER_LOG_LIBRARY: library },
   )
   const [entry, outside] = output.split('\n').map((line) => JSON.parse(line))
@@ -193,15 +167,12 @@ test.each(['pino', 'logtape', 'evlog'])('%s protects metadata when fields have a
   expect(application).toMatchObject({ toJSON: 'data', nested: { count: 3 } })
   expect(entry.properties ?? entry).toMatchObject({
     order: 42,
-    requestId: 'r1',
-    method: 'POST',
-    path: '/orders',
     instanceId: application.instanceId,
   })
 })
 
 test('Pino emits the selected severity once even when fields contain a level', () => {
-  const output = runLogger("logger.error(Object.freeze({ level: 30, order: 42 }), 'failed')", {
+  const output = runLogger("log.error(Object.freeze({ level: 30, order: 42 }), 'failed')", {
     FINE_SERVER_LOG_LIBRARY: 'pino',
   })
 
@@ -211,9 +182,8 @@ test('Pino emits the selected severity once even when fields contain a level', (
 
 test('invalid or throwing serializers omit caller fields without losing the event', () => {
   const output = runLogger(
-    `const request = logger.forRequest({ requestId: 'r1', method: 'GET', path: '/' })
-     for (const toJSON of [() => 'private', () => ['private'], () => null, () => { throw new Error('private') }]) {
-       request.info({ secret: 'private', toJSON }, 'load')
+    `for (const toJSON of [() => 'private', () => ['private'], () => null, () => { throw new Error('private') }]) {
+       log.info({ secret: 'private', toJSON }, 'load')
      }`,
   )
   const records = output.split('\n').map((line) => JSON.parse(line))
@@ -222,6 +192,6 @@ test('invalid or throwing serializers omit caller fields without losing the even
 
   for (const record of records) {
     expect(record.message).toBe('load')
-    expect(record.properties).toEqual({ requestId: 'r1', method: 'GET', path: '/', instanceId: expect.any(String) })
+    expect(record.properties).toEqual({ instanceId: expect.any(String) })
   }
 })

@@ -16,7 +16,7 @@ export function initializeConfig() {
   if (config === pendingConfig) config = loadConfig()
 }
 
-export let logger = unavailableService<FineLogger>('Await initializeLogger() or app.open() before using the logger')
+export let log = unavailableService<FineLogger>('Await initializeLogger() or app.open() before using the logger')
 let initialization: Promise<void> | undefined
 
 /** Report logging only after the selected backend is available. */
@@ -25,7 +25,7 @@ async function loadLogger() {
 
   if (!config.serverSilentStartup) console.error('📝 logging configured')
 
-  logger = configured
+  log = configured
 }
 
 /** Share one logger initialization across concurrent callers and successive servers. */

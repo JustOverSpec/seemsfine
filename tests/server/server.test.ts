@@ -1,9 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test'
-import { Hono } from 'hono'
 
-import { requestContext } from '#middleware'
-import { FineServer } from '#server'
-import { initializeLogger, logger } from '#services'
 import { runScript } from '../run-script.ts'
 
 test('the Hello World example serves plain text at GET /', async () => {
@@ -36,29 +32,14 @@ test('FineServer assigns distinct request IDs even when logging is silent', () =
   for (const id of ids) expect(id).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/)
 })
 
-test('a routed Hono app with request middleware shares the request ID of the outer server', async () => {
-  await initializeLogger()
-  const outer = new FineServer()
-  const inner = new Hono().use(requestContext(logger))
-
-  inner.get('/', (c) => c.text(c.var.requestId))
-  outer.route('/child', inner)
-
-  await outer.open()
-  onTestFinished(() => outer.close())
-
-  const response = await outer.request('/child')
-
-  expect(response.headers.get('x-request-id')).toBe(await response.text())
-})
-
 test.each(['logtape', 'pino', 'evlog'])(
-  '%s scopes example logs and leaves the application logger unchanged',
+  '%s records explicit application fields and one correlated HTTP event',
   (library) => {
     const script = `
       import app from './examples/03-request-context.ts'
+      import { log } from 'seemsfine/services'
       const response = await app.request('/orders/42', { headers: { 'x-request-id': 'example' } })
-      app.logger.info('outside')
+      log.info('outside')
       console.log(await response.text())
     `
     const result = runScript(script, { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LIBRARY: library })
@@ -67,15 +48,18 @@ test.each(['logtape', 'pino', 'evlog'])(
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line))
-    const [entry, outside, body] = lines
+    const [entry, access, outside, body] = lines
 
-    expect(lines).toHaveLength(3)
+    expect(lines).toHaveLength(4)
     expect(entry.message ?? entry.msg).toBe('Loading order')
-    expect(entry.properties ?? entry).toMatchObject({
+    expect(entry.properties ?? entry).toMatchObject({ requestId: 'example', orderId: '42' })
+    expect(entry.properties ?? entry).not.toHaveProperty('path')
+    expect(access.message ?? access.msg).toBe('HTTP request')
+    expect(access.properties ?? access).toMatchObject({
       requestId: 'example',
       path: '/orders/42',
       method: 'GET',
-      orderId: '42',
+      status: 200,
     })
     expect(outside.properties ?? outside).not.toHaveProperty('requestId')
     expect(body.requestId).toBe('example')

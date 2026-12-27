@@ -3,7 +3,7 @@ import { expect, spyOn, test } from 'bun:test'
 import * as datastores from '#datastores'
 import { createSqliteDatastore } from '#datastores'
 import { ConfigurationError, ConnectionError, FineServer } from '#server'
-import { datastore as activeDatastore, logger as sharedLogger } from '#services'
+import { datastore as activeDatastore, log as sharedLogger } from '#services'
 import { runScript } from '../run-script.ts'
 
 test('only one server can start, run or close at a time', async () => {
@@ -86,7 +86,11 @@ test.each(['SOLO', 'MULTI'])('%s opens the configured path only when needed', (m
     await datastore.ping()
     await datastore.close()
   `
-  const result = runScript(script, { FINE_DEPLOYMENT_MODE: mode, FINE_SQLITE_PATH: import.meta.dir })
+  const result = runScript(script, {
+    FINE_DEPLOYMENT_MODE: mode,
+    FINE_SQLITE_PATH: import.meta.dir,
+    FINE_SERVER_LOG_LEVEL: 'silent',
+  })
 
   expect(result.stdout.trim()).toBe(mode === 'MULTI' ? 'blue.seemsfine.localhost' : 'solo')
 })

@@ -169,7 +169,7 @@ test('imports and server construction leave every service unavailable until expl
   const script = `
     import assert from 'node:assert/strict'
     import { FineServer } from 'seemsfine'
-    import { config, logger } from 'seemsfine/services'
+    import { config, log } from 'seemsfine/services'
     import 'seemsfine/config'
     import 'seemsfine/datastores'
     import 'seemsfine/middleware'
@@ -179,7 +179,7 @@ test('imports and server construction leave every service unavailable until expl
     assert.equal((await app.request('/')).status, 503)
     assert.throws(() => config.serverListenPort, /initializeConfig/)
     assert.throws(() => app.config.deploymentMode, /initializeConfig/)
-    assert.throws(() => logger.info, /initializeLogger/)
+    assert.throws(() => log.info, /initializeLogger/)
   `
   const result = runScript(script, {
     FINE_DEPLOYMENT_MODE: 'invalid',

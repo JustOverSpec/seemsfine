@@ -26,14 +26,14 @@ test.each([
     const script = `
       import assert from 'node:assert/strict'
       import { FineServer } from 'seemsfine'
-      import { initializeLogger, logger } from 'seemsfine/services'
+      import { initializeLogger, log } from 'seemsfine/services'
       const opening = new FineServer().open()
       const failed = await Promise.allSettled([opening, initializeLogger()])
       const [first, second] = failed
       assert.equal(first.status, 'rejected')
       assert.equal(second.status, 'rejected')
       assert.equal(first.reason, second.reason)
-      assert.throws(() => logger.error, /initializeLogger/)
+      assert.throws(() => log.error, /initializeLogger/)
       assert.ok(first.reason.message.includes('bun add ' + process.argv[1]))
       await assert.rejects(initializeLogger(), (error) => error !== first.reason && error.message === first.reason.message)
     `
@@ -58,16 +58,16 @@ test.each([
 test('standalone callers share one logger without opening a datastore', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { config, initializeLogger, logger } from 'seemsfine/services'
-    assert.throws(() => logger.info, /initializeLogger/)
+    import { config, initializeLogger, log } from 'seemsfine/services'
+    assert.throws(() => log.info, /initializeLogger/)
     const pending = initializeLogger()
-    assert.throws(() => logger.info, /initializeLogger/)
+    assert.throws(() => log.info, /initializeLogger/)
     await Promise.all([pending, initializeLogger()])
     assert.ok(Object.isFrozen(config))
-    const first = logger
+    const first = log
     assert.equal(typeof first.info, 'function')
     await initializeLogger()
-    assert.equal(first, logger)
+    assert.equal(first, log)
   `
 
   runScript(script, { FINE_SQLITE_PATH: import.meta.dir })
@@ -77,11 +77,11 @@ test('startup reports logging once and no datastore success when the connection 
   const script = `
     import assert from 'node:assert/strict'
     import { ConnectionError, FineServer } from 'seemsfine'
-    import { initializeLogger, logger, datastore } from 'seemsfine/services'
+    import { initializeLogger, log, datastore } from 'seemsfine/services'
     const app = new FineServer()
     await Promise.all([initializeLogger(), assert.rejects(app.open(), ConnectionError)])
     await assert.rejects(app.open(), ConnectionError)
-    assert.equal(typeof logger.info, 'function')
+    assert.equal(typeof log.info, 'function')
     assert.throws(() => datastore.ping, /open/)
   `
   const result = runScript(script, { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SQLITE_PATH: import.meta.dir })
@@ -93,22 +93,22 @@ test('startup reports logging once and no datastore success when the connection 
 test('a server shares the explicitly initialized process services across openings', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { config, initializeLogger, logger } from 'seemsfine/services'
+    import { config, initializeLogger, log } from 'seemsfine/services'
     import { FineLogger, FineServer } from 'seemsfine'
     const app = new FineServer()
     process.env.FINE_SERVER_LISTEN_PORT = '4100'
     await initializeLogger()
     const settings = config
-    const log = logger
-    assert.ok(log instanceof FineLogger)
+    const original = log
+    assert.ok(original instanceof FineLogger)
     assert.equal(settings.serverListenPort, 4100)
     for (const server of [app, new FineServer()]) {
       await server.open()
       assert.equal(settings, server.config)
-      assert.equal(log, server.logger)
+      assert.equal(original, server.logger)
       await server.close()
       assert.equal(settings, config)
-      assert.equal(log, logger)
+      assert.equal(original, log)
     }
   `
   const result = runScript(script, { FINE_SERVER_LISTEN_PORT: 'invalid', FINE_SQLITE_PATH: ':memory:' })

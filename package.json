@@ -18,9 +18,10 @@
     "#datastores/constraints": "./src/datastores/constraints.ts",
     "#datastores/datastore": "./src/datastores/datastore.ts",
     "#errors": "./src/errors/index.ts",
-    "#logging": {
-      "types": "./src/logging/index.d.ts",
-      "default": "./src/logging/index.ts"
+    "#logging": "./src/logging/index.ts",
+    "#logging/backends/*": {
+      "types": "./src/logging/backend.d.ts",
+      "default": "./src/logging/backends/*.ts"
     },
     "#middleware": "./src/middleware/index.ts",
     "#models": "./src/models/index.ts",

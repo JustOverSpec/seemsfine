@@ -206,7 +206,9 @@ test.each(['respond', 'exit'])('a request-time connection failure follows the %s
     expect(lines).toHaveLength(1)
   } else {
     expect(result.exitCode).toBe(0)
-    expect(lines[1]).toEqual({
+    expect(lines[1]).toMatchObject({ requestId: 'db-request', msg: 'HTTP request', status: 503 })
+    expect(lines[2]).toMatchObject({ path: '/health', msg: 'HTTP request', status: 200 })
+    expect(lines[3]).toEqual({
       id: 'db-request',
       status: 503,
       body: {
@@ -230,12 +232,19 @@ test('client and server errors log diagnostics once without query strings or rou
     console.log(JSON.stringify([bad.headers.get('x-request-id'), broken.headers.get('x-request-id')]))
   `
   const { stdout } = runScript(script, { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LIBRARY: 'pino' })
-  const logs = stdout
+  const entries = stdout
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
 
-  const [badId, brokenId] = logs.pop()
+  const [badId, brokenId] = entries.pop()
+  const logs = entries.filter((entry) => entry.msg !== 'HTTP request')
+  const access = entries.filter((entry) => entry.msg === 'HTTP request')
+
+  expect(access).toHaveLength(3)
+  expect(access[0]).toMatchObject({ requestId: badId, status: 400, path: '/bad' })
+  expect(access[1]).toMatchObject({ requestId: brokenId, status: 500, path: '/broken' })
+  expect(access[2]).toMatchObject({ status: 404, path: '/missing' })
 
   expect(badId).toBe('known')
   expect(brokenId).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/)
