@@ -21,7 +21,7 @@ Name files for their subject and let the directory supply context. `collections/
 
 ### Function and method names
 
-Use the shortest name that makes the action clear at the call site. Start with a verb, distinguish related operations and omit details the context supplies. Use comments to explain why an operation is necessary or what it guarantees.
+Use the shortest name that makes the action clear at the call site. Start with a verb, distinguish related operations and omit details the context supplies.
 
 | Avoid | Prefer |
 | --- | --- |
@@ -32,6 +32,10 @@ Use the shortest name that makes the action clear at the call site. Start with a
 | `parse()` | `validateAndPrepareRecord()` |
 | `createRecord()` | `create()` |
 | `updateRecord()` | `update()` |
+
+## Comments
+
+Every comment, including inline comments and JSDoc, must explain both **what the code does** and **why it matters**. Describe the problem it solves, the guarantee it provides or the failure it prevents. One sentence is enough when it covers both.
 
 ## Architecture for new work
 
