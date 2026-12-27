@@ -1,2 +1,2 @@
-export type { ParentIds } from './controller.ts'
-export { Controller } from './controller.ts'
+export type { ParentIds } from './base-controller.ts'
+export { ResourceController as Controller } from './resource-controller.ts'

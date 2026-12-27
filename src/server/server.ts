@@ -108,7 +108,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
     /** Reject unapproved actions and missing tenant ownership before processing any input. */
     async function authorized(c: RequestContext<D>, action: CollectionAction) {
       if ((await authorize?.(c, action)) !== true) throw new HTTPException(403)
-      Controller.scope(c)
+      Controller.resolveTenantScope(c)
     }
 
     /** Pass only declared ancestor IDs so unrelated route parameters never affect record access. */
@@ -132,7 +132,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       const body = await parseJson(c, z.unknown())
       const data = await controller.create(c, body, parentIds(c))
 
-      return c.json(resourceResponse(await Controller.output(collection, data)), 201)
+      return c.json(resourceResponse(await Controller.validateOutput(collection, data)), 201)
     })
 
     this.get(path, async (c) => {
@@ -143,7 +143,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       const selection = readSelection(url.searchParams, collection)
       const result = await controller.list(c, query, parentIds(c))
 
-      const outputs = await Promise.all(result.records.map((record) => Controller.output(collection, record)))
+      const outputs = await Promise.all(result.records.map((record) => Controller.validateOutput(collection, record)))
       const records = await this.#inclusion.expand(this, c, selection, outputs)
 
       return c.json(listResponse(url, query.page, { records, total: result.total }))
@@ -154,7 +154,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       const selection = readSelection(new URL(c.req.url).searchParams, collection)
       const data = await this.#inclusion.get(c, collection, c.req.param('id'), parentIds(c))
 
-      const output = await Controller.output(collection, data)
+      const output = await Controller.validateOutput(collection, data)
       const [record] = await this.#inclusion.expand(this, c, selection, [output])
 
       if (!record) throw new OutputValidationError()
@@ -167,7 +167,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       const body = await parseJson(c, z.unknown())
       const data = await controller.update(c, c.req.param('id'), body, parentIds(c))
 
-      return c.json(resourceResponse(await Controller.output(collection, data)))
+      return c.json(resourceResponse(await Controller.validateOutput(collection, data)))
     })
 
     this.delete(item, async (c) => {

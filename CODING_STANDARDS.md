@@ -40,7 +40,7 @@ Export the schema and its inferred type under the same name, as in [the Order ex
 2. Register standard collection routes directly in `FineServer.register()`, without a separate routes file.
 3. Use middleware in `src/middleware/` to set `requestId`, `logger` and `elapsedMs` on Hono's typed `Context` (`c`), plus the resolved `domain` where applicable. Pass `c` straight to the controller. Resolve additional data and required tenant scope only when the operation needs them.
 4. Authorize each action explicitly and deny access by default. Resolving a domain identifies where the request belongs and grants no permissions. In Multi, derive tenant scope from the trusted domain and reject tenant operations without a valid tenant ID. Never accept tenant ownership from the request body or fall back to unscoped access.
-5. In `src/controllers/controller.ts`, have `Controller` validate inputs, perform CRUD through the datastore and filter output consistently for individual records and lists. Expose only permitted fields and avoid reapplying transforms to stored values.
+5. In `src/controllers/resource-controller.ts`, have `ResourceController` (exported as `Controller`) enforce tenant and parent scope. Keep request-based CRUD methods, record validation, persistence and output filtering in `src/controllers/base-controller.ts`. Expose only permitted fields and avoid reapplying transforms to stored values.
 
 The [persistence example](examples/07-model-persistence.ts) registers a collection with `app.register()` and uses `app.request()` for in-process writes. Its policy allows every action for a local Solo demo only.
 

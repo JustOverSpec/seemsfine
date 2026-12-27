@@ -8,10 +8,11 @@ import type { Domain, RequestContext } from '#middleware'
 import type { Selection } from '#web'
 import type { Collection } from './collection.ts'
 import type { FineServer, RegistrationOptions } from './server.ts'
+import { Controller } from '#controllers'
 import { OutputValidationError, RecordNotFoundError } from '#errors'
 import { JsonApiResponse } from '#models'
 import { selectFields } from '#web'
-import { Controller, readIncluded } from '../controllers/controller.ts'
+import { readIncluded } from '../controllers/resource-controller.ts'
 
 type Data = Record<string, unknown>
 
@@ -74,7 +75,7 @@ export class Inclusion<D extends Domain> {
     const read = this.#requests.get(c.req.raw)
 
     if (!read) return target.controller.get(c, id, parents)
-    if (read.target !== target || read.record.id !== id || read.tenantId !== Controller.scope(c).tenantId)
+    if (read.target !== target || read.record.id !== id || read.tenantId !== Controller.resolveTenantScope(c).tenantId)
       throw new HTTPException(403)
     read.authorized = true
 
@@ -94,7 +95,7 @@ export class Inclusion<D extends Domain> {
         headers.delete(key)
     }
     const request = new Request(url.href, { headers })
-    const read = { target, tenantId: Controller.scope(c).tenantId, record, authorized: false }
+    const read = { target, tenantId: Controller.resolveTenantScope(c).tenantId, record, authorized: false }
 
     this.#requests.set(request, read)
     try {
@@ -119,7 +120,7 @@ export class Inclusion<D extends Domain> {
     const route = matchedRoutes(c)[c.req.routeIndex]
 
     if (!route || !app.routes.includes(route)) throw new HTTPException(403)
-    const operations = c.var.getDatastore().scope(Controller.scope(c))
+    const operations = c.var.getDatastore().scope(Controller.resolveTenantScope(c))
 
     for (const [target, links] of Map.groupBy(includes, ([, link]) => link.target)) {
       const ids = new Set<string>()
