@@ -15,16 +15,13 @@ These are the conventions specific to SeemsFine. See [Contributing to SeemsFine]
 
 Public visibility alone does not warrant the `Fine` prefix.
 
-Name an implementation for the capability it provides. Add a qualifier when needed to distinguish it from other implementations. For example, `SqliteOperations` implements `DatastoreOperations` for SQLite.
+Name an implementation for its capability. Qualify it when needed to distinguish alternatives, as in `SqliteOperations` for `DatastoreOperations`.
+
+Name files for their subject and let the directory supply context. `collections/relationships.ts` resolves relationships and `datastores/sqlite/relationships.ts` enforces them. Use a distinct name for a different concept, such as `server/inclusion.ts` for expanding related records in responses.
 
 ### Function and method names
 
-Choose names that make the purpose of a function clear at the call site. A reader should usually understand what it does without opening its implementation.
-
-- Use verbs that describe the action being performed.
-- Include enough detail to distinguish related operations.
-- Omit information already obvious from the surrounding context.
-- Use comments to explain why an operation is necessary or what guarantee it provides. Avoid relying on comments to compensate for unclear names.
+Use the shortest name that makes the action clear at the call site. Start with a verb, distinguish related operations and omit details the context supplies. Use comments to explain why an operation is necessary or what it guarantees.
 
 | Avoid | Prefer |
 | --- | --- |
@@ -36,35 +33,36 @@ Choose names that make the purpose of a function clear at the call site. A reade
 | `createRecord()` | `create()` |
 | `updateRecord()` | `update()` |
 
-Use the shortest name that clearly communicates intent.
-
 ## Architecture for new work
 
-Use this terminology and layout as features need them. The names below describe the intended design. Leave existing files and APIs in place unless the agreed change includes moving or replacing them.
+Place code with the part of the framework that owns its behavior. For example, resource schemas belong in `models/` and HTTP response schemas in `web/`, even though both use Zod. Leave existing files and APIs in place unless the agreed change includes moving or replacing them.
 
-Prefer native Hono and Zod APIs. Keep application code readable and add abstractions only when they solve a concrete problem.
+Prefer native Hono and Zod APIs. Add abstractions only when they solve a concrete problem.
 
 ### Classes and responsibilities
 
-Give each class a clear, coherent responsibility. When a class combines distinct concerns, consider separating them so each can be understood independently.
+Give each class one coherent responsibility. Prefer classes for framework objects such as `FineServer` and `FineConfig`, and when several operations would otherwise share state through a closure. Keep stateless helpers as standalone functions.
 
-For example, `BaseController` implements CRUD operations and `ResourceController` supplies tenant and parent scoping rules.
-
-- Keep related behaviour together.
-- Prefer a class when several operations would otherwise share state through a closure. Store that state in private fields. For example, `SqliteOperations` keeps its owner key and connection provider in `#owner` and `#connection`. Keep stateless helpers as standalone functions.
+- Keep state and its lifecycle with the owning class. Use private instance fields such as `#owner` and `#connection` in `SqliteOperations`. Prefer a private static field for state shared across instances, such as `#active` in `FineServer`.
 - Make the sequence of operations easy to follow by reading the calling method.
-- Prefer inheritance when a specialised class naturally extends the behaviour of a more general class.
-- Avoid introducing classes or abstractions solely to reduce file length.
-
-Judge simplicity by how easily someone can understand and maintain the code. A longer implementation can be simpler if its responsibilities are clearly separated.
+- Prefer inheritance when a specialized class naturally extends a more general one. For example, `BaseController` implements CRUD operations and `ResourceController` supplies tenant and parent scoping rules.
+- Separate distinct concerns when that makes the code easier to understand and maintain. Avoid introducing classes or abstractions solely to reduce file length.
 
 ### Models and records
 
-A **resource** is a Zod schema describing one kind of application data, such as an order. A **record** is one persisted instance of that resource. A **collection** declares how the application exposes a resource over HTTP.
+| Term | Meaning |
+| --- | --- |
+| Resource | A Zod schema describing one kind of application data, such as an order. |
+| Record | One persisted instance of a resource. |
+| Collection | A declaration of how the application exposes a resource over HTTP. |
+| Relationship | A declared association between resources, subject to integrity rules. |
+| Inclusion | An authorized expansion of an eligible relationship in an HTTP response. |
 
-Reserve `src/models/` for persistable resources and their declarations. Keep models independent of the server, controllers, HTTP handling and datastore implementations. Define the base resource in `resource.ts` and constraint metadata in `constraints.ts`. Collections interpret the metadata and datastores enforce the resulting rules.
+A hidden foreign key still requires referential integrity. Keep its relationship rules and exclude it from the collection’s eligible inclusions.
 
-Export the schema and its inferred type under the same name, as in [the Order example](examples/06-data-models.ts). Compose schemas with Zod, preserve refinements and transforms, and split long validation chains across lines. Attach descriptions, examples and constraints to the fields they describe. Declaring a unique constraint in metadata lets the datastore enforce it across records. Parsing one record cannot establish uniqueness.
+Reserve `src/models/` for persistable resources and their declarations. Keep models independent of the server, controllers, HTTP handling and datastore implementations. Define the base resource in `resource.ts` and constraint metadata in `constraints.ts`.
+
+Export the schema and its inferred type under the same name, as in [the Order example](examples/06-data-models.ts). Compose schemas with Zod, preserve refinements and transforms, and split long validation chains across lines. Attach descriptions, examples and constraints to the fields they describe.
 
 ### Collections and requests
 
@@ -124,9 +122,13 @@ Nested inclusion and normalized responses are deferred. OpenAPI will describe th
 
 ### Dependencies and responsibilities
 
-The server wires the parts together. Collections derive rules from resources and datastore contracts. Controllers use collection types and list query rules, datastore contracts and the request context. Keep HTTP syntax and response formatting out of collections and controllers.
+Declare rules alongside the data they describe, interpret them where the necessary context is available and enforce them where the guarantee can be upheld. For example, a model declares uniqueness, the collection resolves the fields involved and the datastore enforces uniqueness across records. Parsing one record cannot establish uniqueness.
 
-For list requests, parse URL syntax in `web/query-params.ts`. Use `collections/query-fields.ts` to discover comparable fields and `collections/list-query.ts` for shared validation, pagination defaults and conversion to offset and limit. Preserve parameter-specific errors and their order. Registered routes supply resolved queries to overrides. Validate input at `super.list()` because callers can supply a partial query or modify a resolved one.
+The server wires the parts together. Collections use resource schemas and datastore contracts. Controllers use collection types and list query rules, datastore contracts and the request context. Keep HTTP syntax and response formatting out of collections and controllers.
+
+Define each validation rule once and apply it wherever callers can supply or change input. Preserve parameter-specific errors and their order.
+
+For list requests, parse URL syntax in `web/query-params.ts`, discover comparable fields in `collections/query-fields.ts` and share validation, pagination defaults and conversion to offset and limit in `collections/list-query.ts`. Registered routes pass resolved queries to overrides. Validate again in `super.list()` because an override can change the query and direct callers can supply partial input.
 
 | Location under `src/` | Responsibility |
 | --- | --- |
@@ -142,11 +144,9 @@ For list requests, parse URL syntax in `web/query-params.ts`. Use `collections/q
 
 ## Public API and lifecycle
 
-Declare package entry points in `package.json`. Export public APIs through each directory’s `index.ts`, except for `seemsfine/services`, which exposes the live bindings and standalone initializers through `src/services.ts`. Keep the datastore setter internal to the server.
+Declare package entry points in `package.json`. Export public APIs through each directory’s `index.ts`, except for `seemsfine/services`, which exposes the live bindings and standalone initializers through `src/services.ts`. Expose shared services separately from the code that manages their availability. Keep the datastore setter internal to the server.
 
-Keep numbered [examples](examples/01-hello-world.ts) in `examples/` and import the package as a downstream app would.
-
-Use the `#` subpath imports in `package.json` for shared modules in framework code and tests. Keep nearby imports relative. Use public package names in examples and tests of package exports.
+Use the `#` subpath imports in `package.json` for shared modules in framework code and tests. Keep nearby imports relative. Use public package names in tests of package exports and in the numbered [examples](examples/01-hello-world.ts) under `examples/`.
 
 Only one `FineServer` can be active per process. `await app.open()` initializes configuration, logging and the datastore in order. Share the configuration and logger across successive servers. Publish the datastore only after startup succeeds and withdraw it as soon as shutdown begins. Preserve the request's connection check in `c.var.getDatastore()` so a request cannot switch to a later server's connection. Await `app.close()` before opening another server. The server closes connections it opens. Callers close connections they supply.
 
@@ -162,7 +162,7 @@ Explicit configuration initialization validates the whole environment with `new 
 
 Use strict TypeScript, indent with two spaces, use single quotes and target 120 columns. Omit optional semicolons. Separate type imports from value imports and put types first in each group. Group runtime and Hono imports, other packages, then local modules.
 
-Prefer classes for framework objects such as `FineServer` and `FineConfig`. Keep the behavior that manages an object’s state with that object. Use interfaces for capabilities such as `LoggerBackend` and type aliases for plain data.
+Use interfaces for capabilities such as `LoggerBackend` and type aliases for plain data.
 
 ## Tests
 
