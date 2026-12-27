@@ -2,16 +2,15 @@ import { HTTPException } from 'hono/http-exception'
 import { matchedRoutes } from 'hono/route'
 import { z } from 'zod'
 
+import type { Collection } from '#collections'
 import type { ParentIds } from '#controllers'
 import type { DatastoreOperations, DatastoreRecord } from '#datastores'
 import type { RequestContext } from '#middleware'
-import type { Selection } from '#web'
-import type { Collection } from './collection.ts'
+import type { Selection } from '#web/query-params'
 import type { FineServer, RegistrationOptions } from './server.ts'
 import { Controller } from '#controllers'
 import { OutputValidationError, RecordNotFoundError } from '#errors'
-import { JsonApiResponse } from '#models'
-import { selectFields } from '#web'
+import { ResourceResponse, selectFields } from '#web/response'
 import { readIncluded } from '../controllers/resource-controller.ts'
 
 type Data = Record<string, unknown>
@@ -104,7 +103,7 @@ export class Inclusion {
       if (response.status >= 500) throw new OutputValidationError()
       if (!read.authorized || response.status !== 200) throw new HTTPException(403)
 
-      return JsonApiResponse.parse(await response.json()).data
+      return ResourceResponse.parse(await response.json()).data
     } finally {
       this.#requests.delete(request)
     }

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { PaginationParams, QueryParams } from 'seemsfine/models'
+import { PaginationParams, QueryParams } from 'seemsfine/web'
 
 test('pagination defaults absent fields and accepts only positive decimal pages within the limits', () => {
   expect(PaginationParams.parse({})).toEqual({ page: { number: 1, size: 20 } })

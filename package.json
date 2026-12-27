@@ -5,17 +5,19 @@
   "exports": {
     ".": "./src/server/index.ts",
     "./controllers": "./src/controllers/index.ts",
-    "./middleware": "./src/middleware/index.ts",
+    "./middleware": "./src/web/middleware/index.ts",
+    "./web": "./src/web/index.ts",
     "./datastores": "./src/datastores/index.ts",
     "./models": "./src/models/index.ts",
-    "./services": "./src/server/services.ts",
+    "./services": "./src/services.ts",
     "./config": "./src/config/index.ts"
   },
   "imports": {
     "#config": "./src/config/index.ts",
     "#controllers": "./src/controllers/index.ts",
     "#datastores": "./src/datastores/index.ts",
-    "#datastores/constraints": "./src/datastores/constraints.ts",
+    "#collections/list-query": "./src/collections/list-query.ts",
+    "#collections": "./src/collections/index.ts",
     "#datastores/datastore": "./src/datastores/datastore.ts",
     "#errors": "./src/errors/index.ts",
     "#logging": "./src/logging/index.ts",
@@ -23,10 +25,11 @@
       "types": "./src/logging/backend.d.ts",
       "default": "./src/logging/backends/*.ts"
     },
-    "#middleware": "./src/middleware/index.ts",
+    "#middleware": "./src/web/middleware/index.ts",
     "#models": "./src/models/index.ts",
     "#server": "./src/server/index.ts",
     "#services": "./src/server/services.ts",
+    "#web/*": "./src/web/*.ts",
     "#web": "./src/web/index.ts"
   },
   "scripts": {

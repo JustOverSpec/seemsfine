@@ -1,9 +1,26 @@
+import type { Datastore } from '#datastores'
 import type { FineConfig } from '../config/config.ts'
 import { FineLogger } from '#logging'
 import { loadConfig } from '../config/config.ts'
-import { unavailableService } from './active-server.ts'
 
-export { datastore } from './active-server.ts'
+/** Reject premature property reads without wrapping the actual service after startup. */
+function unavailableService<T extends object>(message: string): T {
+  return new Proxy(Object.freeze({}) as T, {
+    /** Explain how to initialize the requested service. */
+    get() {
+      throw new Error(message)
+    },
+  })
+}
+
+const closed = unavailableService<Datastore>('Await app.open() before accessing the datastore')
+
+export let datastore = closed
+
+/** The owning FineServer publishes a ready connection and withdraws it before shutdown. */
+export function setActiveDatastore(connection: Datastore = closed) {
+  datastore = connection
+}
 
 const pendingConfig = unavailableService<FineConfig>(
   'Call initializeConfig() or await app.open() before reading config',

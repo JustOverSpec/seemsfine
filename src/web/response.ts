@@ -1,23 +1,108 @@
-import type { JsonApiListResponse, JsonApiResponse, QueryParams } from '#models'
-import { describePage } from './pagination.ts'
+import { z } from 'zod'
+
+import { Page } from '#collections/list-query'
+
+export const ResourceResponse = z.object({
+  data: z.record(z.string(), z.unknown()),
+})
+
+export type ResourceResponse = z.infer<typeof ResourceResponse>
+
+// A second slash or backslash can turn a path into a link to another host.
+const link = z.string().regex(/^\/(?!\/)[^\\\s]*$/)
+
+export const ResponseLinks = z.object({
+  self: link,
+  first: link,
+  last: link,
+  prev: link.nullable(),
+  next: link.nullable(),
+})
+
+export type ResponseLinks = z.infer<typeof ResponseLinks>
+
+export const ResponseMeta = z.object({
+  pagination: z.object({
+    page: Page,
+    totalItems: z.int().nonnegative(),
+    totalPages: z.int().nonnegative(),
+    hasNextPage: z.boolean(),
+    hasPrevPage: z.boolean(),
+  }),
+})
+
+export type ResponseMeta = z.infer<typeof ResponseMeta>
+
+export const ListResponse = z.object({
+  data: z.array(ResourceResponse.shape.data),
+  links: ResponseLinks,
+  meta: ResponseMeta,
+})
+
+export type ListResponse = z.infer<typeof ListResponse>
+
+export const ResponseError = z.object({
+  status: z.int().min(400).max(599),
+  title: z.string().min(1),
+  detail: z.union([z.string(), z.record(z.string(), z.json()), z.array(z.json())]).optional(),
+})
+
+export type ResponseError = z.infer<typeof ResponseError>
+
+export const ErrorResponse = z.object({
+  errors: z.array(ResponseError).min(1),
+})
+
+export type ErrorResponse = z.infer<typeof ErrorResponse>
+
+/** Describes a page by its position among all the records, and links to the pages around it. */
+function describePage(url: URL, page: Page, totalItems: number) {
+  const totalPages = Math.ceil(totalItems / page.size)
+  const hasNextPage = page.number < totalPages
+
+  // A page past the end leads back to the last one that exists.
+  const prev = Math.min(page.number - 1, totalPages)
+  const hasPrevPage = prev > 0
+
+  /** Addresses another page with the same path and query, so that parameters the app itself uses are kept. */
+  function link(number: number) {
+    const query = new URLSearchParams(url.search)
+
+    query.set('page[number]', String(number))
+    query.set('page[size]', String(page.size))
+
+    return `${url.pathname}?${query}`
+  }
+
+  return {
+    links: {
+      self: link(page.number),
+      first: link(1),
+      last: link(Math.max(totalPages, 1)),
+      prev: hasPrevPage ? link(prev) : null,
+      next: hasNextPage ? link(page.number + 1) : null,
+    },
+    meta: { pagination: { page, totalItems, totalPages, hasNextPage, hasPrevPage } },
+  }
+}
 
 /** Select from the validated output so fields can never restore a hidden value. */
-export function selectFields(record: JsonApiResponse['data'], fields: ReadonlySet<string> | undefined) {
+export function selectFields(record: ResourceResponse['data'], fields: ReadonlySet<string> | undefined) {
   if (!fields) return record
 
   return Object.fromEntries(Object.entries(record).filter(([key]) => fields.has(key)))
 }
 
 /** Wrap the stored output without running the application's transforms again. */
-export function resourceResponse(data: JsonApiResponse['data']): JsonApiResponse {
+export function resourceResponse(data: ResourceResponse['data']): ResourceResponse {
   return { data }
 }
 
 /** Build links from the original request while keeping the datastore independent of HTTP. */
 export function listResponse(
   url: URL,
-  page: QueryParams['page'],
-  result: { records: JsonApiListResponse['data']; total: number },
-): JsonApiListResponse {
+  page: Page,
+  result: { records: ListResponse['data']; total: number },
+): ListResponse {
   return { data: result.records, ...describePage(url, page, result.total) }
 }

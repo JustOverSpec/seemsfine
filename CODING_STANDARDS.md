@@ -62,10 +62,7 @@ Judge simplicity by how easily someone can understand and maintain the code. A l
 
 A **resource** is a Zod schema describing one kind of application data, such as an order. A **record** is one persisted instance of that resource. A **collection** declares how the application exposes a resource over HTTP.
 
-Group plain Zod schemas under `src/models/` by responsibility. Keep models independent of the server, controllers, HTTP handling and datastore implementations.
-
-- Use `resources/resource.ts` for the base resource schema and `resources/constraints.ts` for constraint definitions.
-- Use `web/query-params.ts` and `web/response.ts` for the shapes of query parameters and responses. Keep parsing requests and building responses in `src/web/`.
+Reserve `src/models/` for persistable resources and their declarations. Keep models independent of the server, controllers, HTTP handling and datastore implementations. Define the base resource in `resource.ts` and constraint metadata in `constraints.ts`. Collections interpret the metadata and datastores enforce the resulting rules.
 
 Export the schema and its inferred type under the same name, as in [the Order example](examples/06-data-models.ts). Compose schemas with Zod, preserve refinements and transforms, and split long validation chains across lines. Attach descriptions, examples and constraints to the fields they describe. Declaring a unique constraint in metadata lets the datastore enforce it across records. Parsing one record cannot establish uniqueness.
 
@@ -73,9 +70,9 @@ Export the schema and its inferred type under the same name, as in [the Order ex
 
 `FineServer` extends `Hono` directly. Use the inherited routing, middleware and request methods. Give people, applications and agents one HTTP API, including in-process calls through `app.request()`. Avoid adding a parallel execution context or a second CRUD interface for collections.
 
-1. Define `Collection` in `src/server/collection.ts`. Let applications supply a resource schema and explicitly override the default validators, path and controller.
+1. Define `Collection` in `src/collections/collection.ts`. Let applications supply a resource schema and explicitly override the default validators, path and controller. Construct the controller after the validators so direct calls can use it before registration.
 2. Register standard collection routes directly in `FineServer.register()`, without a separate routes file.
-3. Use middleware in `src/middleware/` to set `requestId` and `elapsedMs` on Hono's typed `Context` (`c`), plus the resolved `tenant` on Multi tenant hosts. Pass `c` straight to the controller. Resolve additional data and required tenant scope only when the operation needs them.
+3. Use middleware in `src/web/middleware/` to set `requestId` and `elapsedMs` on Hono's typed `Context` (`c`), plus the resolved `tenant` on Multi tenant hosts. Pass `c` straight to the controller. Resolve additional data and required tenant scope only when the operation needs them.
 4. Authorize each action explicitly and deny access by default. Resolving a domain identifies where the request belongs and grants no permissions. In Multi, derive tenant scope from the registered tenant selected by the request hostname and reject tenant operations without a valid tenant ID. Never accept tenant ownership from the request body or fall back to unscoped access.
 5. In `src/controllers/resource-controller.ts`, have `ResourceController` (exported as `Controller`) enforce tenant and parent scope. Keep request-based CRUD methods, record validation, persistence and output filtering in `src/controllers/base-controller.ts`. Expose only permitted fields and avoid reapplying transforms to stored values.
 
@@ -83,7 +80,7 @@ The [persistence example](examples/07-model-persistence.ts) registers a collecti
 
 ### Tenant ownership
 
-Use [TenantResource](src/models/resources/tenant.ts) for deployment-owned registrations. Reserve the collection name `tenants` in both modes. In Multi, use `DeploymentController` for tenant management and require explicit approval from `authorizeTenants(c, action)`. Keep application routes off the deployment host. See [deployment modes](README.md#one-server-two-deployment-modes) for the route table.
+Use [TenantResource](src/models/tenant.ts) for deployment-owned registrations. Reserve the collection name `tenants` in both modes. In Multi, use `DeploymentController` for tenant management and require explicit approval from `authorizeTenants(c, action)`. Keep application routes off the deployment host. See [deployment modes](README.md#one-server-two-deployment-modes) for the route table.
 
 Custom datastores must isolate `{ deployment: true }`, `{ solo: true }` and `{ tenantId }` from one another. Deployment access never spans tenant records. Enforce domain uniqueness and support indexed equality lookup of tenant registrations. In Multi, reject writes to a missing tenant, including writes from requests still in flight after deletion. Check for data across all collections and reject deletion with `409` if any remains. Make this check and deletion atomic with respect to tenant writes.
 
@@ -127,20 +124,25 @@ Nested inclusion and normalized responses are deferred. OpenAPI will describe th
 
 ### Dependencies and responsibilities
 
-The server wires the parts together. Controllers use models, web helpers and datastore contracts. Keep dependencies pointing toward those shared definitions so persistence and HTTP handling can change independently.
+The server wires the parts together. Collections derive rules from resources and datastore contracts. Controllers use collection types and list query rules, datastore contracts and the request context. Keep HTTP syntax and response formatting out of collections and controllers.
+
+For list requests, parse URL syntax in `web/query-params.ts`. Use `collections/query-fields.ts` to discover comparable fields and `collections/list-query.ts` for shared validation, pagination defaults and conversion to offset and limit. Preserve parameter-specific errors and their order. Registered routes supply resolved queries to overrides. Validate input at `super.list()` because callers can supply a partial query or modify a resolved one.
 
 | Location under `src/` | Responsibility |
 | --- | --- |
+| `models/` | Define resources and declare field and compound constraints. |
+| `collections/` | Derive validators, query capabilities, uniqueness rules and relationships from the application’s declarations. |
+| `controllers/` | Coordinate resource operations and enforce tenant and parent scope. |
 | `server/` | Server lifecycle, shared services and collection registration. |
-| `web/` | Parse HTTP requests, build pagination links and response envelopes, and handle errors by translating them into HTTP responses. |
-| `datastores/` | Isolate persistence by owner and enforce constraints declared by models. Keep Hono contexts, HTTP parsing and response formatting out of this layer. |
-| `logging/` | Provide `FineLogger` and its backends. Keep HTTP request logging in `middleware/`. |
+| `web/` | Run HTTP middleware, parse requests, define response schemas, build pagination links and response envelopes, and translate errors into HTTP responses. |
+| `datastores/` | Define list filters, sorting and page contracts. Isolate persistence by owner and enforce constraints declared by models. Keep Hono contexts, HTTP parsing and response formatting out of this layer. |
+| `logging/` | Provide `FineLogger` and its backends. Keep HTTP request logging in `web/middleware/`. |
 | `config/` | Define and validate configuration. |
 | `errors/` | Define shared error classes. |
 
 ## Public API and lifecycle
 
-Declare package entry points in `package.json`. Export public APIs through each directory’s `index.ts`, except for `seemsfine/services`, which exports the live service bindings and standalone initializers directly from `src/server/services.ts`.
+Declare package entry points in `package.json`. Export public APIs through each directory’s `index.ts`, except for `seemsfine/services`, which exposes the live bindings and standalone initializers through `src/services.ts`. Keep the datastore setter internal to the server.
 
 Keep numbered [examples](examples/01-hello-world.ts) in `examples/` and import the package as a downstream app would.
 

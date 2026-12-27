@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite'
 
 import type { UniqueConstraint } from '#models'
-import { validateUnique } from '../constraints.ts'
+import { validateUnique } from '../datastore.ts'
 import { buildFieldPath, encodeName, query, quoteSqlText, validateIdentifier } from './sql.ts'
 
 // Hex preserves case in SQLite's case-insensitive index names and keeps arbitrary names out of SQL.

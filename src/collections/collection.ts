@@ -2,13 +2,14 @@ import { z } from 'zod'
 
 import type { Relationship } from '#datastores'
 import type { Resource } from '#models'
-import type { ComparableFields } from '#web'
+import type { ComparableFields } from './query-fields.ts'
 import { Controller } from '#controllers'
-import { comparableFields } from '#web'
+import { comparableFields } from './query-fields.ts'
+import { resolveRelationships } from './relationships.ts'
 
 export type ResourceModel = typeof Resource
 
-type Reference = Collection | { collection: Collection; as?: string; onDelete?: Relationship['onDelete'] }
+export type Reference = Collection | { collection: Collection; as?: string; onDelete?: Relationship['onDelete'] }
 
 export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   name: string
@@ -26,10 +27,10 @@ export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   ) => Controller<M>
 }
 
-const managedFields = { id: true, createdAt: true, updatedAt: true } as const
+export const managedFields = { id: true, createdAt: true, updatedAt: true } as const
 
 /** Keep collection names, inclusion aliases and parent parameters safe as literal URL segments. */
-function isName(value: unknown) {
+export function isName(value: unknown) {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value)
 }
 
@@ -85,68 +86,7 @@ export class Collection<M extends ResourceModel = ResourceModel> {
 
   /** Resolve targets by identity after registration and describe the stored UUID fields to the datastore. */
   async relationships(collections: ReadonlyMap<string, Collection>): Promise<Relationship[]> {
-    const rules: Relationship[] = []
-    const aliases = new Set<string>()
-
-    this.inclusions.clear()
-
-    /** A reference must point to the actual registered instance, even if another collection shares its name. */
-    const resolve = async (field: string, reference: Reference, parent: boolean) => {
-      const options = reference instanceof Collection ? { collection: reference } : reference
-      const { collection: target, onDelete = 'restrict' } = options ?? {}
-      const message = `Invalid relationship ${this.name}.${field}`
-
-      if (!(target instanceof Collection)) throw new TypeError(`${message}: expected a collection`)
-      if (collections.get(target.name) !== target) throw new TypeError(`${message}: unregistered target ${target.name}`)
-      if (!parent && field === this.parentIdField) throw new TypeError(`${message}: already managed by the parent`)
-      if (!Object.hasOwn(this.schema.shape, field) || Object.hasOwn(managedFields, field))
-        throw new TypeError(`${message}: expected an application field`)
-
-      const shape: z.ZodRawShape = this.schema.shape
-      const declared = shape[field]
-      let schema = declared
-      let required = true
-      let nullable = false
-
-      while (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
-        if (schema instanceof z.ZodOptional) required = false
-        else nullable = true
-        schema = schema.unwrap()
-      }
-      if (!(schema instanceof z.ZodUUID || (schema instanceof z.ZodString && schema.format === 'uuid')))
-        throw new TypeError(`${message}: expected a UUID`)
-
-      // z.uuid() stores its version on the schema, while z.string().uuid() adds a UUID check.
-      for (const check of [schema, ...(schema.def.checks ?? [])]) {
-        if (check instanceof z.ZodUUID && check._zod.def.version && check._zod.def.version !== 'v4')
-          throw new TypeError(`${message}: managed IDs are UUID version 4`)
-      }
-      if (parent && (!required || nullable)) throw new TypeError(`${message}: the parent ID is required`)
-      if (onDelete !== 'restrict' && onDelete !== 'cascade' && !(onDelete === 'setNull' && nullable))
-        throw new TypeError(`${message}: invalid onDelete policy`)
-      if (onDelete === 'setNull' && (!declared || !(await z.safeParseAsync(declared, null)).success))
-        throw new TypeError(`${message}: setNull requires a field that accepts null`)
-      const { as: alias = field.replace(/Id$/, '') } = options
-
-      if (
-        !isName(alias) ||
-        Object.hasOwn(Object.prototype, alias) ||
-        Object.hasOwn(shape, alias) ||
-        Object.hasOwn(this.outputValidator.shape, alias) ||
-        aliases.has(alias)
-      ) {
-        throw new TypeError(`${message}: invalid or conflicting inclusion name`)
-      }
-      aliases.add(alias)
-      if (this.queryFields.has(field)) this.inclusions.set(alias, { field, target })
-      rules.push({ field, target: target.name, onDelete, required, nullable, parent })
-    }
-
-    if (this.#parentOptions && this.parentIdField) await resolve(this.parentIdField, this.#parentOptions, true)
-
-    for (const [field, reference] of Object.entries(this.references)) await resolve(field, reference, false)
-
-    return rules
+    return resolveRelationships(this, this.#parentOptions, collections)
   }
 
   /** The model itself validates ordinary writes. Only custom input policies need a separate pass. */

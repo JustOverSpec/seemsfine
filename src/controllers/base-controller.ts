@@ -1,12 +1,11 @@
 import { z } from 'zod'
 
+import type { Collection, QueryInput, QueryParams, ResourceModel } from '#collections'
 import type { DatastoreOperations } from '#datastores'
 import type { RequestContext } from '#middleware'
-import type { QueryInput, QueryParams } from '#models'
-import type { Collection, ResourceModel } from '#server'
+import { listPage, resolveListQuery } from '#collections/list-query'
 import { DatastoreRecord, isIdentifier } from '#datastores/datastore'
 import { ConstraintViolationError, InputValidationError, OutputValidationError, RecordNotFoundError } from '#errors'
-import { listPage, resolveListQuery } from '#web'
 
 export type ParentIds = Readonly<Record<string, string>>
 

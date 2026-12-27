@@ -3,8 +3,9 @@ import { Hono } from 'hono'
 
 import type { ServerEnv } from '#middleware'
 import { createSqliteDatastore } from '#datastores'
-import { JsonApiResponse, TenantResource } from '#models'
+import { TenantResource } from '#models'
 import { ConnectionError, FineServer } from '#server'
+import { ResourceResponse } from '#web'
 
 const app = new FineServer({ strict: false, authorizeTenants: () => true })
 
@@ -36,7 +37,7 @@ async function register(name: string) {
 
   assert.equal(result.status, 201)
 
-  return JsonApiResponse.extend({ data: TenantResource }).parse(await result.json()).data
+  return ResourceResponse.extend({ data: TenantResource }).parse(await result.json()).data
 }
 
 const blue = await register('Blue')
@@ -130,7 +131,7 @@ for (const [error, status] of [
   await datastore.close()
 }
 
-const { default: example } = await import('../../../examples/04-deployment-modes.ts')
+const { default: example } = await import('../../../../examples/04-deployment-modes.ts')
 const database = example.datastore
 
 assert.equal(await (await example.request('https://blue.test.example/')).text(), 'Hello Blue!')

@@ -7,7 +7,8 @@ import type { ParentIds } from 'seemsfine/controllers'
 import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
 import { createSqliteDatastore } from 'seemsfine/datastores'
-import { JsonApiListResponse, JsonApiResponse, NamedResource, Resource } from 'seemsfine/models'
+import { NamedResource, Resource } from 'seemsfine/models'
+import { ListResponse, ResourceResponse } from 'seemsfine/web'
 
 const allow = { authorize: () => true }
 const Stylist = NamedResource.extend({ password: z.string() })
@@ -27,7 +28,7 @@ async function create(app: FineServer, path: string, body: object) {
 
   expect(response.status).toBe(201)
 
-  return JsonApiResponse.parse(await response.json()).data
+  return ResourceResponse.parse(await response.json()).data
 }
 
 test('a single booking expands an authorized stylist independently of primary field selection', async () => {
@@ -71,13 +72,13 @@ test('a list includes a parent and an optional aliased reference and preserves t
   const cancelled = await create(app, path, { stylistId: null })
   const waiting = await create(app, path, {})
   const query = 'include=site,artist&fields[site]=&fields[artist]=name&page[size]=1'
-  const page = JsonApiListResponse.parse(await (await app.request(`${path}?${query}`)).json())
+  const page = ListResponse.parse(await (await app.request(`${path}?${query}`)).json())
 
   expect(page.data).toEqual([{ ...booking, site: { id: site.id }, artist: { id: artist.id, name: 'Sarah' } }])
-  const next = JsonApiListResponse.parse(await (await app.request(z.string().parse(page.links.next))).json())
+  const next = ListResponse.parse(await (await app.request(z.string().parse(page.links.next))).json())
 
   expect(next.data).toEqual([{ ...cancelled, site: { id: site.id }, artist: null }])
-  expect(JsonApiListResponse.parse(await (await app.request(z.string().parse(next.links.next))).json()).data).toEqual([
+  expect(ListResponse.parse(await (await app.request(z.string().parse(next.links.next))).json()).data).toEqual([
     { ...waiting, site: { id: site.id }, artist: null },
   ])
 })
@@ -255,7 +256,7 @@ test('multiple links batch each target once and run its custom GET and output po
   const response = await app.request('/shifts?include=staff,lead&fields[staff]=name&fields[lead]=')
 
   expect(response.status).toBe(200)
-  expect(JsonApiListResponse.parse(await response.json()).data).toEqual([
+  expect(ListResponse.parse(await response.json()).data).toEqual([
     { ...first, staff: { name: 'Alice!?' }, lead: {} },
     { ...second, staff: { name: 'Bob!?' }, lead: {} },
   ])

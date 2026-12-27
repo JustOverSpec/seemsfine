@@ -169,11 +169,13 @@ The controller infers the datetime format from `startsAt`. Omit `operator` for e
 
 For a top-level collection, `list(c)` returns page 1 with up to 20 records and no explicit sort. Set just the page size with `{ page: { size: 50 } }`. `total` counts all matches across pages.
 
-If you override `list`, registered GET routes pass a resolved query, while direct calls pass options as supplied, so forward them to `super.list(c, input, parents)` to apply defaults.
+If you override `list`, registered GET routes pass a resolved query, while direct calls pass options as supplied. Import the `QueryParams` and `QueryInput` types from `seemsfine/controllers` and forward options to `super.list(c, input, parents)` to apply defaults and validate changes.
 
 Direct controller calls skip the registered route's authorization and output validation. Your handler must authorize the request and return only permitted fields.
 
 ### What goes over the wire?
+
+Import `ResourceResponse`, `ListResponse` and `ErrorResponse` from `seemsfine/web` to validate HTTP responses. That entry point also provides the `PaginationParams` and `QueryParams` schemas. For direct datastore operations, import `ListFilter`, `ListSort` and `ListPage` from `seemsfine/datastores`.
 
 SeemsFine borrows `data`, `errors`, sorting and pagination links from JSON:API. To show booked appointments on the salon calendar for 7 January 2030 (UTC), include midnight on the 7th and exclude midnight on the 8th.
 
@@ -279,7 +281,7 @@ With `FINE_DEPLOYMENT_DOMAIN=example.com`, the hostname determines which routes 
 
 Tenant management is denied by default. Supply `new FineServer({ authorizeTenants })` and verify the caller in `authorizeTenants(c, action)` before returning `true` for the requested action. The built-in routes run before middleware you add with `app.use()`. A registered hostname identifies the tenant and grants no permissions. Application collections still need their own policies.
 
-To register Acme, send `{"name":"Acme","domain":"acme.example.com"}` to `POST /tenants` on the deployment host. Each [TenantResource](src/models/resources/tenant.ts) has a unique lowercase domain one label below the deployment domain. The labels `deployment` and `docs` are reserved. Unknown tenant hosts return `404`.
+To register Acme, send `{"name":"Acme","domain":"acme.example.com"}` to `POST /tenants` on the deployment host. Each [TenantResource](src/models/tenant.ts) has a unique lowercase domain one label below the deployment domain. The labels `deployment` and `docs` are reserved. Unknown tenant hosts return `404`.
 
 Read the resolved tenant from `c.var.tenant`. Its UUID owns the tenant's data and stays the same when you change its domain. Deleting a tenant with records returns `409`. The framework reserves the collection name `tenants` in both modes.
 

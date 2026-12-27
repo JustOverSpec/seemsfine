@@ -2,11 +2,13 @@ import { afterEach, beforeEach, expect, expectTypeOf, test } from 'bun:test'
 import { z } from 'zod'
 
 import type { RequestContext } from 'seemsfine'
-import type { QueryInput, QueryParams, TenantResource } from 'seemsfine/models'
+import type { QueryInput, QueryParams } from 'seemsfine/controllers'
+import type { TenantResource } from 'seemsfine/models'
 import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
 import { SqliteDatastore } from 'seemsfine/datastores'
-import { JsonApiResponse, NamedResource } from 'seemsfine/models'
+import { NamedResource } from 'seemsfine/models'
+import { ResourceResponse } from 'seemsfine/web'
 
 import { Order } from '../../examples/06-data-models.ts'
 
@@ -65,7 +67,7 @@ test('the selected controller receives the original request context on the confi
   const created = await write('/api/users', account)
 
   expect(created.status).toBe(201)
-  const { data } = JsonApiResponse.parse(await created.json())
+  const { data } = ResourceResponse.parse(await created.json())
   const read = await app.request(`/api/users/${data.id}`)
 
   expect(read.status).toBe(200)
@@ -95,7 +97,7 @@ test('reusing a controller class keeps writes and reads bound to their own colle
 
   expect(created.status).toBe(201)
   expect(created.headers.get('X-Collection')).toBe('users')
-  const { data } = JsonApiResponse.parse(await created.json())
+  const { data } = ResourceResponse.parse(await created.json())
 
   expect(await (await app.request('/staff')).json()).toMatchObject({ data: [] })
   expect(await (await app.request('/users')).json()).toMatchObject({ data: [data] })
@@ -113,7 +115,7 @@ test('all HTTP responses exclude passwords even when the controller returns extr
 
   app.register(new Collection({ name: 'users', schema: Account, controller: Custom }), allow)
   await app.open()
-  const created = JsonApiResponse.parse(await (await write('/users', account)).json())
+  const created = ResourceResponse.parse(await (await write('/users', account)).json())
   const path = `/users/${created.data.id}`
   const read = await app.request(path)
   const updated = await write(path, { name: 'Changed' }, 'PATCH')
@@ -122,8 +124,8 @@ test('all HTTP responses exclude passwords even when the controller returns extr
 
   for (const item of [
     created.data,
-    ((await read.json()) as JsonApiResponse).data,
-    ((await updated.json()) as JsonApiResponse).data,
+    ((await read.json()) as ResourceResponse).data,
+    ((await updated.json()) as ResourceResponse).data,
     data[0],
   ]) {
     expect(item).toMatchObject({ email: account.email })
@@ -209,7 +211,7 @@ test('an output override narrows objects and transforms only replaced fields', a
   app.register(new Collection({ name: 'users', schema, outputValidator }), allow)
   await app.open()
   const created = await write('/users', { ...account, profile: { count: '5', token: 'private' } })
-  const { data } = JsonApiResponse.parse(await created.json())
+  const { data } = ResourceResponse.parse(await created.json())
 
   expect(data).toMatchObject({ name: 'Bob!', email: 'redacted' })
   expect(data.profile).toEqual({ count: 5 })
@@ -241,7 +243,7 @@ test('nested output projections preserve transforms and wrapper refinements', as
   const created = await write('/users', body)
 
   expect(created.status).toBe(201)
-  const { data } = JsonApiResponse.parse(await created.json())
+  const { data } = ResourceResponse.parse(await created.json())
 
   expect(data.primary).toEqual({ code: 4 })
   expect(data.secondary).toEqual({ code: 4 })
@@ -262,7 +264,7 @@ test('custom create and update validators restrict fields and preserve resource 
   app.register(users, allow)
   await app.open()
   expect((await write('/users', { ...account, status: 'approved' })).status).toBe(422)
-  const { data } = JsonApiResponse.parse(await (await write('/users', account)).json())
+  const { data } = ResourceResponse.parse(await (await write('/users', account)).json())
   const path = `/users/${data.id}`
 
   expect(data).toMatchObject({ name: 'Bob!', status: 'pending' })
@@ -281,7 +283,7 @@ test('PATCH leaves defaults on untouched fields alone', async () => {
 
   app.register(new Collection({ name: 'users', schema }), allow)
   await app.open()
-  const created = JsonApiResponse.parse(await (await write('/users', account)).json())
+  const created = ResourceResponse.parse(await (await write('/users', account)).json())
   const updated = await write(`/users/${created.data.id}`, { name: 'Changed' }, 'PATCH')
 
   expect(await updated.json()).toMatchObject({ data: { value: 1 } })
@@ -294,7 +296,7 @@ async function createOrder() {
 
   expect(response.status).toBe(201)
 
-  return JsonApiResponse.extend({ data: Order }).parse(await response.json()).data
+  return ResourceResponse.extend({ data: Order }).parse(await response.json()).data
 }
 
 test.each([
@@ -371,7 +373,7 @@ test('PATCH validates the whole order and preserves untouched transformed values
   expect((await app.request(path, { ...patch, body: '{"quantity":6}' })).status).toBe(422)
   expect((await app.request('/orders/missing', patch)).status).toBe(404)
   const updated = await app.request(path, patch)
-  const { data } = JsonApiResponse.extend({ data: Order }).parse(await updated.json())
+  const { data } = ResourceResponse.extend({ data: Order }).parse(await updated.json())
 
   expect(data).toEqual({ ...created, name: 'First order!', quantity: 3, updatedAt: expect.any(String) })
   expect(await (await app.request(path)).json()).toEqual({ data })
@@ -571,4 +573,19 @@ test('registered GETs still supply resolved queries to existing list overrides',
     filters: [{ field: 'createdAt', operator: 'gte', value: '2030-01-07T10:00:00Z', format: 'datetime' }],
     sort: [],
   })
+})
+
+test('a controller override cannot introduce a hidden filter into a resolved HTTP query', async () => {
+  class AccountController extends Controller<typeof Account> {
+    /** Change a parsed query to verify that the base controller still enforces field visibility. */
+    override async list(c: RequestContext, query: QueryParams) {
+      query.filters.push({ field: 'password', value: 'private' })
+
+      return super.list(c, query)
+    }
+  }
+
+  app.register(new Collection({ name: 'accounts', schema: Account, controller: AccountController }), allow)
+  await app.open()
+  expect((await app.request('/accounts')).status).toBe(422)
 })

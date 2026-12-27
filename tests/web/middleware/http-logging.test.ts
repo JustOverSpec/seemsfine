@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { runScript } from '../run-script.ts'
+import { runScript } from '../../run-script.ts'
 
 test('overlapping requests log their own IDs and final status without private request data', () => {
   const script = `

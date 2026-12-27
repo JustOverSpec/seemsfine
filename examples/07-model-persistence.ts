@@ -1,6 +1,6 @@
 import { Collection, FineServer } from 'seemsfine'
 import { createSqliteDatastore } from 'seemsfine/datastores'
-import { JsonApiResponse } from 'seemsfine/models'
+import { ResourceResponse } from 'seemsfine/web'
 
 import { Order } from './06-data-models.ts'
 
@@ -18,7 +18,7 @@ if (import.meta.main) {
     method: 'POST',
     body: JSON.stringify({ name: 'First order', reference: '  A123 ', total: 5 }),
   })
-  const { data } = JsonApiResponse.extend({ data: Order }).parse(await created.json())
+  const { data } = ResourceResponse.extend({ data: Order }).parse(await created.json())
   const updated = await app.request(`/orders/${data.id}`, {
     method: 'PATCH',
     body: JSON.stringify({ quantity: 3 }),

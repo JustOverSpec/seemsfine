@@ -31,7 +31,7 @@ test('Multi resolves domains before dispatching requests', () => {
 })
 
 test('the deployment example serves the implicit Solo domain', async () => {
-  const { default: app } = await import('../../examples/04-deployment-modes.ts')
+  const { default: app } = await import('../../../examples/04-deployment-modes.ts')
   const datastore = app.datastore
 
   onTestFinished(async () => {

@@ -3,8 +3,8 @@ import { z } from 'zod'
 
 import type { CollectionAction, RegistrationOptions, ResourceModel } from '#server'
 import { SqliteDatastore } from '#datastores'
-import { JsonApiErrorResponse, JsonApiListResponse, JsonApiResponse } from '#models'
 import { Collection, FineServer } from '#server'
+import { ErrorResponse, ListResponse, ResourceResponse } from '#web'
 import { Order } from '../../examples/06-data-models.ts'
 
 const allow = { authorize: () => true }
@@ -53,7 +53,7 @@ async function createOrder(app: FineServer, input: unknown = order) {
 
   expect(response.status).toBe(201)
 
-  return JsonApiResponse.extend({ data: Order }).parse(await response.json()).data
+  return ResourceResponse.extend({ data: Order }).parse(await response.json()).data
 }
 
 test('each route asks permission for its own action', async () => {
@@ -114,7 +114,7 @@ test('PATCH validates and persists a partial update', async () => {
   const response = await app.request(`/orders/${created.id}`, { method: 'PATCH', body: '{"quantity":3}' })
 
   expect(response.status).toBe(200)
-  const { data: updated } = JsonApiResponse.extend({ data: Order }).parse(await response.json())
+  const { data: updated } = ResourceResponse.extend({ data: Order }).parse(await response.json())
 
   expect(updated).toEqual({ ...created, quantity: 3, updatedAt: expect.any(String) })
   expect(await (await app.request(`/orders/${created.id}`)).json()).toEqual({ data: updated })
@@ -129,9 +129,9 @@ test('list links preserve typed filters, descending sort and page size across re
   const response = await app.request('/orders?filter[quantity]=1&sort=-total&page[size]=1')
 
   expect(response.status).toBe(200)
-  const page = JsonApiListResponse.extend({
+  const page = ListResponse.extend({
     data: z.array(Order),
-    links: JsonApiListResponse.shape.links.extend({
+    links: ListResponse.shape.links.extend({
       next: z.string(),
       prev: z.null(),
     }),
@@ -156,14 +156,14 @@ test('numeric comparisons combine both bounds and preserve filtered totals acros
   const response = await app.request('/orders?filter[total][gte]=5&filter[total][lt]=20&fields=total&page[size]=1')
 
   expect(response.status).toBe(200)
-  const page = JsonApiListResponse.parse(await response.json())
+  const page = ListResponse.parse(await response.json())
 
   expect(page.data).toMatchObject([{ total: 5 }])
   expect(page.meta.pagination.totalItems).toBe(2)
   expect(await (await app.request(z.string().parse(page.links.next))).json()).toMatchObject({ data: [{ total: 10 }] })
   const upper = await app.request('/orders?filter[total][gt]=5&filter[total][lte]=20')
 
-  expect(JsonApiListResponse.parse(await upper.json()).data.map((item) => item.total)).toEqual([10, 20])
+  expect(ListResponse.parse(await upper.json()).data.map((item) => item.total)).toEqual([10, 20])
 })
 
 test('equality comparisons exclude missing and null values and reject duplicate equality', async () => {
@@ -182,7 +182,7 @@ test('equality comparisons exclude missing and null values and reject duplicate 
     const response = await app.request(`/orders?filter[description]${op}=red&fields=reference`)
 
     expect(response.status).toBe(200)
-    expect(JsonApiListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([expected])
+    expect(ListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([expected])
   }
 
   for (const query of ['filter[total]=5&filter[total][eq]=5', 'filter[total][eq]=5&filter[total]=5']) {
@@ -222,7 +222,7 @@ test('datetime comparisons use instants and preserve fractional precision across
     const response = await app.request(`/orders?${query}&fields=reference`)
 
     expect(response.status).toBe(200)
-    expect(JsonApiListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([...references])
+    expect(ListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([...references])
   }
 
   expect((await app.request('/orders?filter[startsAt][gt]=2030-02-30T00:00:00Z')).status).toBe(422)
@@ -244,7 +244,7 @@ test('date and wall-clock comparisons support nullable fields and prohibit order
     const response = await app.request(`/orders?${query}`)
 
     expect(response.status).toBe(200)
-    expect(JsonApiListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([...references])
+    expect(ListResponse.parse(await response.json()).data.map((item) => item.reference)).toEqual([...references])
   }
 
   for (const query of [
@@ -267,7 +267,7 @@ test('date and wall-clock comparisons support nullable fields and prohibit order
 test('page links preserve repeated application parameters and lead back from pages past the end', async () => {
   const app = await serve()
   const path = '/orders?tag=a&tag=b%26c&page[number]=3'
-  const empty = JsonApiListResponse.parse(await (await app.request(path)).json())
+  const empty = ListResponse.parse(await (await app.request(path)).json())
 
   expect(empty.meta.pagination).toEqual({
     page: { number: 3, size: 20 },
@@ -279,7 +279,7 @@ test('page links preserve repeated application parameters and lead back from pag
   expect(empty.links.prev).toBeNull()
   expect(empty.links.last).toBe('/orders?tag=a&tag=b%26c&page%5Bnumber%5D=1&page%5Bsize%5D=20')
   const created = await createOrder(app)
-  const page = JsonApiListResponse.parse(await (await app.request(path)).json())
+  const page = ListResponse.parse(await (await app.request(path)).json())
 
   expect(page.links.prev).toBe(empty.links.last)
   expect(await (await app.request(empty.links.last)).json()).toMatchObject({ data: [created] })
@@ -298,7 +298,7 @@ test('query validation identifies the original parameter without exposing its va
     const response = await app.request(`/orders?${query}`)
 
     expect(response.status).toBe(422)
-    expect(JsonApiErrorResponse.parse(await response.json())).toEqual({ errors: [{ status: 422, title, detail }] })
+    expect(ErrorResponse.parse(await response.json())).toEqual({ errors: [{ status: 422, title, detail }] })
   }
 })
 
@@ -392,7 +392,7 @@ test.each([
       method: 'POST',
       body: JSON.stringify({ ...order, limit: sent, nested }),
     })
-    const { data } = JsonApiResponse.parse(await created.json())
+    const { data } = ResourceResponse.parse(await created.json())
     const path = `/orders/${data.id}`
     const updated = await app.request(path, { method: 'PATCH', body: JSON.stringify(patch) })
 
@@ -428,13 +428,13 @@ test('list fieldsets preserve filtering, sorting, totals and the selection acros
 
   await createOrder(app, { ...order, reference: 'C123', total: 20, quantity: 2 })
   const response = await app.request('/orders?fields=reference&sort=-total&filter[quantity]=1&page[size]=1')
-  const page = JsonApiListResponse.parse(await response.json())
+  const page = ListResponse.parse(await response.json())
 
   expect(page.data).toEqual([{ id: second.id, reference: 'B123' }])
   expect(page.meta.pagination.totalItems).toBe(2)
   const next = await app.request(z.string().parse(page.links.next))
 
-  expect(JsonApiListResponse.parse(await next.json()).data).toEqual([{ id: first.id, reference: 'A123' }])
+  expect(ListResponse.parse(await next.json()).data).toEqual([{ id: first.id, reference: 'A123' }])
 })
 
 test('fieldsets select validated output and reject hidden and unknown fields alike', async () => {
@@ -464,10 +464,10 @@ test('fieldsets select validated output and reject hidden and unknown fields ali
   })
 
   expect(created.status).toBe(201)
-  const page = JsonApiListResponse.parse(await (await app.request('/orders?fields=reference,labels')).json())
+  const page = ListResponse.parse(await (await app.request('/orders?fields=reference,labels')).json())
 
   expect(page.data).toEqual([{ reference: '23', labels: ['rush'] }])
-  expect(JsonApiListResponse.parse(await (await app.request('/orders?fields=')).json()).data).toEqual([{}])
+  expect(ListResponse.parse(await (await app.request('/orders?fields=')).json()).data).toEqual([{}])
 })
 
 test('GET rejects repeated and malformed fieldsets before looking up an item or listing records', async () => {
@@ -505,7 +505,7 @@ test.each([
     ['ne', [below, above]],
   ] as const) {
     const response = await app.request(`/orders?filter[total][${operator}]=${bound}`)
-    const page = JsonApiListResponse.parse(await response.json())
+    const page = ListResponse.parse(await response.json())
 
     expect(
       page.data.map((item) => item.total),

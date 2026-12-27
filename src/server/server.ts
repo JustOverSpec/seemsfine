@@ -2,29 +2,20 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
-import type { Datastore, Relationship } from '#datastores'
+import type { Datastore } from '#datastores'
 import type { RequestContext, ServerEnv } from '#middleware'
+import { Collection, resolveGraph, uniqueConstraints } from '#collections'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
-import { enforceUniqueConstraints } from '#datastores/constraints'
-import { OutputValidationError } from '#errors'
+import { ConfigurationError, OutputValidationError } from '#errors'
 import { domain, httpLogging, requestContext } from '#middleware'
 import { TenantResource } from '#models'
-import { config, initializeConfig, initializeLogger, log } from '#services'
-import {
-  handleError,
-  handleNotFound,
-  listResponse,
-  parseJson,
-  readListQuery,
-  readSelection,
-  resourceResponse,
-  serviceUnavailable,
-} from '#web'
+import { config, initializeConfig, initializeLogger, log, setActiveDatastore } from '#services'
+import { handleError, handleNotFound, parseJson, serviceUnavailable } from '#web/error-handler'
+import { readListQuery, readSelection } from '#web/query-params'
+import { listResponse, resourceResponse } from '#web/response'
 import { DeploymentController } from '../controllers/deployment-controller.ts'
-import { isTenantDomain } from '../middleware/domain.ts'
-import { claimServer, releaseServer, setActiveDatastore } from './active-server.ts'
-import { Collection } from './collection.ts'
+import { isTenantDomain } from '../web/middleware/domain.ts'
 import { Inclusion } from './inclusion.ts'
 
 export type CollectionAction = 'list' | 'create' | 'read' | 'update' | 'delete'
@@ -52,6 +43,7 @@ const tenants = new Collection({
 })
 
 export class FineServer extends Hono<ServerEnv> {
+  static #active?: FineServer
   readonly #supplied?: Datastore
   readonly #inclusion = new Inclusion()
   readonly #collections = new Map<string, Collection>()
@@ -271,7 +263,10 @@ export class FineServer extends Hono<ServerEnv> {
   /** Validate the deployment and initialize services before admitting requests. */
   async open(): Promise<void> {
     if (!this.#opening) {
-      claimServer(this)
+      if (FineServer.#active && FineServer.#active !== this) {
+        throw new ConfigurationError(500, 'Close the active FineServer before opening another')
+      }
+      FineServer.#active = this
       this.#opening = this.#initialize()
     }
     const opening = this.#opening
@@ -282,44 +277,15 @@ export class FineServer extends Hono<ServerEnv> {
       // A close can retire this attempt while its logger or datastore is still starting.
       if (this.#opening === opening) {
         this.#servicesReady = services
-        setActiveDatastore(this, services.datastore)
+        setActiveDatastore(services.datastore)
       }
     } catch (error) {
       if (this.#opening === opening) {
         this.#opening = undefined
-        releaseServer(this)
+        FineServer.#active = undefined
       }
       throw error
     }
-  }
-
-  /** Check the entire graph before sending any constraint changes to the datastore. */
-  async #relationships() {
-    const graph = new Map<string, Relationship[]>()
-    const visiting = new Set<string>()
-
-    /** Complete shared dependencies once and reject any edge back to the current path. */
-    const visit = async (collection: Collection): Promise<void> => {
-      const { name } = collection
-
-      if (graph.has(name)) return
-      if (visiting.has(name)) throw new TypeError(`Relationship cycle at ${name}`)
-      visiting.add(name)
-      const rules = await collection.relationships(this.#collections)
-
-      for (const rule of rules) {
-        const target = this.#collections.get(rule.target)
-
-        if (target) await visit(target)
-      }
-
-      visiting.delete(name)
-      graph.set(name, rules)
-    }
-
-    for (const collection of this.#collections.values()) await visit(collection)
-
-    return graph
   }
 
   /** Prepare services and resource constraints before publishing the connection. */
@@ -339,14 +305,18 @@ export class FineServer extends Hono<ServerEnv> {
     const datastore = this.#supplied ?? (await openDatastore())
 
     try {
-      const relationships = await this.#relationships()
+      const relationships = await resolveGraph(this.#collections)
 
       if (!datastore.enforceRelationships && Array.from(relationships.values()).some((rules) => rules.length)) {
         throw new TypeError('The datastore cannot enforce relationships')
       }
 
-      if (multi) await enforceUniqueConstraints(datastore, new Map([[tenants.name, tenants]]))
-      await enforceUniqueConstraints(datastore, this.#collections)
+      if (multi) await datastore.enforceUnique(tenants.name, uniqueConstraints(tenants))
+
+      // An empty list removes obsolete constraints on existing collections.
+      for (const collection of this.#collections.values()) {
+        await datastore.enforceUnique(collection.name, uniqueConstraints(collection))
+      }
       if (relationships.size) await datastore.enforceRelationships?.(relationships)
     } catch (error) {
       if (!this.#supplied) await datastore.close()
@@ -368,7 +338,7 @@ export class FineServer extends Hono<ServerEnv> {
     if (!opening) return this.#closing ?? Promise.resolve()
     this.#opening = undefined
     this.#servicesReady = undefined
-    setActiveDatastore(this)
+    setActiveDatastore()
 
     const closing = opening
       .then(
@@ -380,7 +350,7 @@ export class FineServer extends Hono<ServerEnv> {
         if (this.#closing !== closing) return
         this.#closing = undefined
         // A queued reopen keeps the same reservation through shutdown.
-        if (!this.#opening) releaseServer(this)
+        if (!this.#opening) FineServer.#active = undefined
       })
 
     this.#closing = closing

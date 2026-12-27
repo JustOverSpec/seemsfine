@@ -1,11 +1,10 @@
+import type { Collection, QueryParams, ResourceModel } from '#collections'
 import type { DatastoreOperations, DatastoreRecord, DatastoreScope } from '#datastores'
 import type { RequestContext } from '#middleware'
-import type { QueryParams } from '#models'
-import type { Collection, ResourceModel } from '#server'
 import type { Parent, ParentIds } from './base-controller.ts'
 import { RecordNotFoundError } from '#errors'
 import { config } from '#services'
-import { requireTenantId } from '../middleware/domain.ts'
+import { requireTenantId } from '../web/middleware/domain.ts'
 import { BaseController, requireRecordId } from './base-controller.ts'
 
 type Prefetched = {

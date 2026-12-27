@@ -1,9 +1,6 @@
 import { z } from 'zod'
 
-import type { UniqueConstraint } from '#models'
-import { ListFilter, ListSort } from '#models'
-
-export type { ListFilter, ListSort } from '#models'
+import { UniqueConstraint } from '#models'
 
 export type DatastoreScope =
   | { solo: true; tenantId?: never; deployment?: never }
@@ -49,6 +46,37 @@ export const DatastoreRecord = z.custom<{ id: string; [field: string]: z.infer<z
 })
 
 export type DatastoreRecord = z.infer<typeof DatastoreRecord>
+
+const temporal = {
+  date: z.iso.date(),
+  time: z.iso.time(),
+  datetime: z.union([
+    z.iso.datetime({ offset: true, local: true }),
+    z.iso.datetime({ offset: true, local: true, precision: -1 }),
+  ]),
+}
+
+export const ListFilter = z
+  .object({
+    field: z.string(),
+    format: z.enum(['date', 'time', 'datetime']).optional(),
+    operator: z.enum(['eq', 'ne', 'gt', 'gte', 'lt', 'lte']).optional(),
+    value: z.union([z.string(), z.number(), z.boolean()]),
+  })
+  .refine(({ value, format, operator }) => {
+    if (format) return temporal[format].safeParse(value).success
+
+    return typeof value === 'number' || !operator || operator === 'eq' || operator === 'ne'
+  })
+
+export type ListFilter = z.infer<typeof ListFilter>
+
+export const ListSort = z.object({
+  field: z.string(),
+  descending: z.boolean(),
+})
+
+export type ListSort = z.infer<typeof ListSort>
 
 export const ListPage = z.object({
   offset: z.int().nonnegative(),
@@ -100,6 +128,22 @@ export const Relationship = z
   )
 
 export type Relationship = z.infer<typeof Relationship>
+
+/** Validate direct datastore calls before changing any indexes. */
+export function validateUnique(constraints: readonly (string | UniqueConstraint)[]) {
+  if (!Array.isArray(constraints)) throw new TypeError('Expected an array of unique constraints')
+  const names = new Set<string>()
+
+  for (const rule of constraints) {
+    if (typeof rule === 'string') continue
+    if (!UniqueConstraint.safeParse(rule).success) throw new TypeError('Invalid unique constraint')
+    if (new Set(rule.fields).size !== rule.fields.length) throw new TypeError('Unique fields must be distinct')
+    if (rule.name !== undefined) {
+      if (names.has(rule.name)) throw new TypeError('Expected a distinct constraint name')
+      names.add(rule.name)
+    }
+  }
+}
 
 export interface Datastore {
   /** Replace the listed collections' outgoing relationships together, validating existing records first. */

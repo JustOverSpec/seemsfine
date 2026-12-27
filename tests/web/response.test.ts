@@ -1,20 +1,14 @@
 import { expect, test } from 'bun:test'
 
-import {
-  JsonApiErrorResponse,
-  JsonApiListResponse,
-  JsonApiResponse,
-  ResponseLinks,
-  ResponseMeta,
-} from 'seemsfine/models'
+import { ErrorResponse, ListResponse, ResourceResponse, ResponseLinks, ResponseMeta } from 'seemsfine/web'
 
 test('single resource envelopes require an object and preserve application fields', () => {
   const body = { data: { id: '123', nested: { paid: false } } }
-  const response: JsonApiResponse = JsonApiResponse.parse(body)
+  const response: ResourceResponse = ResourceResponse.parse(body)
 
   expect(response).toEqual(body)
-  expect(JsonApiResponse.safeParse({ data: [body.data] }).success).toBe(false)
-  expect(JsonApiResponse.safeParse({}).success).toBe(false)
+  expect(ResourceResponse.safeParse({ data: [body.data] }).success).toBe(false)
+  expect(ResourceResponse.safeParse({}).success).toBe(false)
 })
 
 const links = { self: '/orders', first: '/orders', last: '/orders?page%5Bnumber%5D=2', prev: null, next: null }
@@ -48,9 +42,9 @@ test('response metadata requires numeric page values and allows an empty collect
 test('a collection response includes a list of records, pagination links and metadata', () => {
   const body = { data: [{ name: 'Order' }], links, meta: { pagination } }
 
-  expect(JsonApiListResponse.parse(body)).toEqual(body)
-  expect(JsonApiListResponse.safeParse({ ...body, data: {} }).success).toBe(false)
-  expect(JsonApiListResponse.safeParse({ data: [] }).success).toBe(false)
+  expect(ListResponse.parse(body)).toEqual(body)
+  expect(ListResponse.safeParse({ ...body, data: {} }).success).toBe(false)
+  expect(ListResponse.safeParse({ data: [] }).success).toBe(false)
 })
 
 test('error responses preserve structured details and require at least one HTTP error', () => {
@@ -59,10 +53,10 @@ test('error responses preserve structured details and require at least one HTTP 
   for (const detail of ['name', { path: ['name'] }, ['name'], undefined]) {
     const body = { errors: [{ ...error, detail }] }
 
-    expect(JsonApiErrorResponse.parse(body)).toEqual(body)
+    expect(ErrorResponse.parse(body)).toEqual(body)
   }
 
   for (const errors of [[], [{ ...error, status: 200 }], [{ ...error, status: 600 }], [{ ...error, detail: 42 }]]) {
-    expect(JsonApiErrorResponse.safeParse({ errors }).success).toBe(false)
+    expect(ErrorResponse.safeParse({ errors }).success).toBe(false)
   }
 })

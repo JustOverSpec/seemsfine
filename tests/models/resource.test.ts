@@ -47,7 +47,7 @@ test('descriptions may be absent, null or 1 to 128 characters long', () => {
 })
 
 test('the order example normalizes references, defaults quantities and rejects nonpositive totals', async () => {
-  const { Order } = await import('../../../examples/06-data-models.ts')
+  const { Order } = await import('../../examples/06-data-models.ts')
   const order = { ...named, reference: '  A123 ', total: 5 }
 
   expect(Order.parse(order)).toEqual({ ...named, reference: 'A123', total: 5, quantity: 1 })

@@ -1,5 +1,5 @@
+import type { ResourceModel } from '#collections'
 import type { RequestContext } from '#middleware'
-import type { ResourceModel } from '#server'
 import { ResourceController } from './resource-controller.ts'
 
 /** Only framework collections use this controller. A deployment never owns tenant application records. */

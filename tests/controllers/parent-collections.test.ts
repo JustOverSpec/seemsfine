@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 
 import type { ParentIds } from 'seemsfine/controllers'
 import { Collection, FineServer } from 'seemsfine'
-import { JsonApiResponse, NamedResource } from 'seemsfine/models'
+import { NamedResource } from 'seemsfine/models'
+import { ResourceResponse } from 'seemsfine/web'
 
 const locations = new Collection({ name: 'locations', schema: NamedResource })
 const bookings = new Collection({ name: 'bookings', schema: NamedResource, parent: locations })
@@ -28,7 +29,7 @@ async function create(path: string, name: string) {
 
   expect(response.status).toBe(201)
 
-  return JsonApiResponse.parse(await response.json()).data
+  return ResourceResponse.parse(await response.json()).data
 }
 
 test('nested creates take the parent ID exclusively from the path', async () => {
