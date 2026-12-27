@@ -227,6 +227,32 @@ Use the same name in `include` and `fields[...]`, including any `as` override. O
 
 See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract) for the full query rules.
 
+## Startup and shared services
+
+Importing SeemsFine and constructing a server leave the environment untouched. Call `await app.open()` to validate configuration, initialize logging and prepare the datastore in that order.
+
+```ts
+import { FineServer } from 'seemsfine'
+import { config, datastore, logger } from 'seemsfine/services'
+
+const app = new FineServer()
+
+await app.open()
+
+try {
+  await datastore.ping()
+  logger.info({ mode: config.deploymentMode }, 'Database connected')
+} finally {
+  await app.close()
+}
+```
+
+These named imports are live bindings. Replace `getConfig()` with `config`, `await getLogger()` with `logger` and `getDatastore()` with `datastore`. Reading a service property before initialization throws. The frozen configuration and logger stay available across server restarts. The datastore becomes available after a successful open and lasts until shutdown begins. Don't save a copy of the connection across restarts. Only one server can be active at a time. If you supplied its datastore, close that connection yourself.
+
+For a standalone script, import `initializeConfig` or `initializeLogger` from `seemsfine/services`. Call `initializeConfig()` for settings alone or `await initializeLogger()` for both settings and logging. Neither opens a database. For a separate connection, import `openDatastore` from `seemsfine/datastores`, call `const store = await openDatastore()` and close it with `await store.close()`. This initializes configuration and leaves the server's shared datastore binding alone.
+
+If you open SQLite with an explicit path, you can use a Solo scope without loading settings. Binding a tenant scope validates configuration so Multi can reject writes to unregistered tenants.
+
 ## One server, two deployment modes
 
 **Solo** is the default. It accepts any hostname, needs no tenant record and leaves `c.var.tenant` undefined. There are no built-in tenant management routes.

@@ -4,7 +4,7 @@ import type { QueryParams } from '#models'
 import type { Collection, ResourceModel } from '#server'
 import type { Parent, ParentIds } from './base-controller.ts'
 import { RecordNotFoundError } from '#errors'
-import { getConfig } from '#services'
+import { config } from '#services'
 import { requireTenantId } from '../middleware/domain.ts'
 import { BaseController, requireRecordId } from './base-controller.ts'
 
@@ -41,7 +41,7 @@ export async function readIncluded(
 export class ResourceController<M extends ResourceModel = ResourceModel> extends BaseController<M> {
   /** Derive tenant scope from the registered tenant so callers cannot choose another tenant. */
   static resolveTenantScope(c: RequestContext): DatastoreScope {
-    if (getConfig().deploymentMode === 'SOLO') return { solo: true }
+    if (config.deploymentMode === 'SOLO') return { solo: true }
 
     return { tenantId: requireTenantId(c) }
   }

@@ -53,7 +53,7 @@ export class FineConfig {
 }
 
 /** Validate every setting together and print the optional report only after validation succeeds. */
-function loadConfig(): FineConfig {
+export function loadConfig(): FineConfig {
   const settings = Object.freeze(new FineConfig())
 
   if (!settings.serverSilentStartup) {
@@ -77,20 +77,3 @@ function loadConfig(): FineConfig {
 
   return settings
 }
-
-let snapshot: FineConfig | undefined
-const shared = {} as FineConfig
-
-for (const { name } of Object.values(variables)) {
-  Object.defineProperty(shared, name, {
-    enumerable: true,
-    /** Resolve settings only when a caller first reads a value. */
-    get() {
-      snapshot ??= loadConfig()
-
-      return snapshot[name]
-    },
-  })
-}
-
-export const config = Object.freeze(shared)

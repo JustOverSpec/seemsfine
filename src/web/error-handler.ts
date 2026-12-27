@@ -6,7 +6,7 @@ import { HTTPException } from 'hono/http-exception'
 
 import type { RequestVariables } from '#middleware'
 import { BadRequestError, ConnectionError, FineError, InputValidationError } from '#errors'
-import { getConfig } from '#services'
+import { config } from '#services'
 
 const bodyHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'etag', 'transfer-encoding'])
 
@@ -36,7 +36,7 @@ export function handleError<V extends RequestVariables>(error: Error, c: Context
   if (error instanceof ConnectionError) {
     const fields = { elapsedMs: elapsedMs(), err: error, status: 503 }
 
-    if (getConfig().datastoreConnectionErrorAction === 'exit') {
+    if (config.datastoreConnectionErrorAction === 'exit') {
       logger.fatal(fields, 'Datastore connection failed')
       process.exit(1)
     }

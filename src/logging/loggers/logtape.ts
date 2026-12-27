@@ -1,11 +1,11 @@
 import { getAnsiColorFormatter, getConsoleSink, getJsonLinesFormatter, withFilter } from '@logtape/logtape'
 
-import { getConfig } from '#services'
+import { config } from '#services'
 import { loggerMethods } from '../logger.ts'
 
 /** Format records locally to avoid replacing the application's global LogTape configuration. */
 export function createLogTapeLogger(instanceId: string) {
-  const { serverLogFormat, serverLogLevel } = getConfig()
+  const { serverLogFormat, serverLogLevel } = config
   const pretty = serverLogFormat === 'pretty'
   const threshold = serverLogLevel === 'warn' ? 'warning' : serverLogLevel
   const output = getConsoleSink({

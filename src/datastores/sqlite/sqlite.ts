@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 
 import type { Datastore } from '../datastore.ts'
 import { ConnectionError } from '#errors'
-import { getConfig } from '#services'
+import { config, initializeConfig } from '#services'
 import { prepareRecords, SqliteOperations } from './operations.ts'
 import { enforceRelationships } from './relationships.ts'
 import { enforceUnique } from './unique.ts'
@@ -29,7 +29,12 @@ export class SqliteDatastore implements Datastore {
   #recordsReady = false
 
   /** Open a connection and verify the file before exposing it to callers. */
-  constructor(path = getConfig().sqlitePath) {
+  constructor(path?: string) {
+    if (path === undefined) {
+      initializeConfig()
+      path = config.sqlitePath
+    }
+
     let db: Database | undefined
 
     try {
@@ -71,7 +76,7 @@ export class SqliteDatastore implements Datastore {
     return db
   }
 
-  /** Bind an immutable owner key without doing I/O. */
+  /** Bind one owner without creating tables or acquiring a write lock. */
   readonly getScopedOperations: Datastore['getScopedOperations'] = (owner) => {
     this.#getOpenConnection()
 
@@ -105,6 +110,6 @@ export class SqliteDatastore implements Datastore {
 }
 
 /** Open a SQLite connection synchronously for callers that choose a path directly. */
-export function createSqliteDatastore(path = getConfig().sqlitePath): SqliteDatastore {
+export function createSqliteDatastore(path?: string): SqliteDatastore {
   return new SqliteDatastore(path)
 }

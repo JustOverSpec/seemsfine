@@ -4,10 +4,12 @@ import type { Datastore, DatastoreOperations, DatastoreScope } from 'seemsfine/d
 
 import { DatastoreRecord, openDatastore } from '#datastores'
 import { ConnectionError, InputValidationError } from '#errors'
-import { getConfig } from '#services'
+import { config, initializeConfig } from '#services'
+
+initializeConfig()
 
 // An inherited environment variable overrides .env.test. Never run destructive fixtures on a real database.
-if (getConfig().sqlitePath !== ':memory:') throw new Error('Record tests require FINE_SQLITE_PATH=:memory:')
+if (config.sqlitePath !== ':memory:') throw new Error('Record tests require FINE_SQLITE_PATH=:memory:')
 
 let store: Datastore
 let solo: DatastoreOperations

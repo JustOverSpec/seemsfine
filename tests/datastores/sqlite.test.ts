@@ -114,11 +114,15 @@ test('opening waits for a short exclusive lock in another process', async () => 
   }
 })
 
-test('openDatastore uses the configured path', async () => {
+test('standalone openDatastore initializes configuration without publishing the connection', async () => {
   using file = databaseFile()
   const script = `
+    import assert from 'node:assert/strict'
     import { openDatastore } from 'seemsfine/datastores'
+    import { config, datastore } from 'seemsfine/services'
     const store = await openDatastore()
+    assert.equal(config.sqlitePath, process.env.FINE_SQLITE_PATH)
+    assert.throws(() => datastore.ping, /open/)
     await store.close()
   `
 
@@ -274,6 +278,39 @@ test('relationships survive a new connection and unchanged rules need no write l
     await reopened.close()
   }
 }, 10000)
+
+test('an explicit SQLite path checks deployment settings only when binding a valid tenant scope', () => {
+  runScript(
+    `import assert from 'node:assert/strict'
+     import { ConfigurationError } from 'seemsfine'
+     import { SqliteDatastore } from 'seemsfine/datastores'
+     import { config } from 'seemsfine/services'
+     const store = new SqliteDatastore(':memory:')
+     const solo = store.getScopedOperations({ solo: true })
+     await solo.create('orders', { id: 'first' })
+     assert.throws(() => store.getScopedOperations({ tenantId: '' }), TypeError)
+     assert.throws(() => store.getScopedOperations({ tenantId: 'blue' }), ConfigurationError)
+     assert.throws(() => config.deploymentMode, /initializeConfig/)
+     await store.close()`,
+    { FINE_DEPLOYMENT_MODE: 'MISSING' },
+  )
+})
+
+test('binding a tenant on an explicit SQLite path initializes the Multi registration check', () => {
+  runScript(
+    `import assert from 'node:assert/strict'
+     import { SqliteDatastore } from 'seemsfine/datastores'
+     import { config } from 'seemsfine/services'
+     const store = new SqliteDatastore(':memory:')
+     await store.ping()
+     assert.throws(() => config.deploymentMode, /initializeConfig/)
+     const tenant = store.getScopedOperations({ tenantId: 'missing' })
+     assert.equal(config.deploymentMode, 'MULTI')
+     await assert.rejects(tenant.create('orders', { id: 'first' }), { name: 'RecordNotFoundError' })
+     await store.close()`,
+    { FINE_DEPLOYMENT_MODE: 'MULTI' },
+  )
+})
 
 test('Multi rejects stale tenant writes even when another connection deletes the registration', () => {
   using file = databaseFile()

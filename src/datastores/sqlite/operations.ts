@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite'
 
 import type { DatastoreOperations, DatastoreScope } from '../datastore.ts'
 import { ConstraintViolationError, InputValidationError, RecordNotFoundError } from '#errors'
-import { getConfig } from '#services'
+import { config, initializeConfig } from '#services'
 import { DatastoreRecord, ListPage } from '../datastore.ts'
 import { buildListQuery } from './query-builder.ts'
 import { query, validateIdentifier } from './sql.ts'
@@ -68,11 +68,16 @@ export function prepareRecords(db: Database) {
 export class SqliteOperations implements DatastoreOperations {
   readonly #owner: string
   readonly #connection: () => Database
+  readonly #requireRegistration: boolean
 
-  /** Resolve the owner once and defer database access until the first operation. */
+  /** Bind the owner and its registration rule once, even for standalone connections with an explicit path. */
   constructor(connection: () => Database, scope: DatastoreScope) {
     this.#owner = resolveOwnerKey(scope)
     this.#connection = connection
+    const tenantOwned = this.#owner !== '' && this.#owner !== deploymentOwner
+
+    if (tenantOwned) initializeConfig()
+    this.#requireRegistration = tenantOwned && config.deploymentMode === 'MULTI'
   }
 
   /** Insert without replacing an existing record. */
@@ -82,7 +87,7 @@ export class SqliteOperations implements DatastoreOperations {
     const insert = 'INSERT INTO fine_records (collection, owner, id, document)'
     const values = [validateIdentifier(collection), this.#owner, id, document]
 
-    if (this.#owner !== '' && this.#owner !== deploymentOwner && getConfig().deploymentMode === 'MULTI') {
+    if (this.#requireRegistration) {
       // Check the registration in the write itself. Another connection can delete it after request resolution.
       const result = query(() =>
         db

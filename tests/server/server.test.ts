@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 
 import { requestContext } from '#middleware'
 import { FineServer } from '#server'
-import { getLogger } from '#services'
+import { initializeLogger, logger } from '#services'
 import { runScript } from '../run-script.ts'
 
 test('the Hello World example serves plain text at GET /', async () => {
@@ -37,8 +37,9 @@ test('FineServer assigns distinct request IDs even when logging is silent', () =
 })
 
 test('a routed Hono app with request middleware shares the request ID of the outer server', async () => {
+  await initializeLogger()
   const outer = new FineServer()
-  const inner = new Hono().use(requestContext(await getLogger()))
+  const inner = new Hono().use(requestContext(logger))
 
   inner.get('/', (c) => c.text(c.var.requestId))
   outer.route('/child', inner)

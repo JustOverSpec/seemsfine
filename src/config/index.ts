@@ -1,1 +1,2 @@
-export { config, FineConfig } from './config.ts'
+export { config } from '#services'
+export { FineConfig } from './config.ts'

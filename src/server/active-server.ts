@@ -1,10 +1,27 @@
 import type { Datastore } from '#datastores'
 import { ConfigurationError } from '#errors'
 
+/** Reject premature property reads without wrapping the actual service after startup. */
+export function unavailableService<T extends object>(message: string): T {
+  return new Proxy(Object.freeze({}) as T, {
+    /** Explain how to initialize the requested service. */
+    get() {
+      throw new Error(message)
+    },
+  })
+}
+
 type Server = { readonly datastore: Datastore }
 
-// Keep lifecycle changes internal while services can read the active server's readiness-checked getter.
-export let activeServer: Server | undefined
+const closed = unavailableService<Datastore>('Await app.open() before accessing the datastore')
+let activeServer: Server | undefined
+
+export let datastore = closed
+
+/** Publish only a ready connection and revoke it synchronously when its server starts closing. */
+export function setActiveDatastore(server: Server, connection?: Datastore) {
+  if (activeServer === server) datastore = connection ?? closed
+}
 
 /** Reserve the process before startup can yield to another server. */
 export function claimServer(server: Server) {

@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 
 import type { RequestContext, ServerEnv } from './request-context.ts'
 import { TenantResource } from '#models'
-import { getConfig } from '#services'
+import { config } from '#services'
 
 const resolved = new WeakMap<RequestContext, TenantResource>()
 
@@ -25,7 +25,7 @@ export function isTenantDomain(hostname: string) {
     separator > 0 &&
     label !== 'deployment' &&
     label !== 'docs' &&
-    hostname.slice(separator + 1) === getConfig().deploymentDomain
+    hostname.slice(separator + 1) === config.deploymentDomain
   )
 }
 
@@ -37,7 +37,7 @@ export function domain(): MiddlewareHandler<ServerEnv> {
     if (!url) throw new HTTPException(400, { message: 'Invalid Host header' })
     const { hostname } = url
 
-    if (hostname === `deployment.${getConfig().deploymentDomain}`) {
+    if (hostname === `deployment.${config.deploymentDomain}`) {
       c.set('tenant', undefined)
 
       return next()

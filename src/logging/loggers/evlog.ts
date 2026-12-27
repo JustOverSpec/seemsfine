@@ -1,11 +1,10 @@
 import { initLogger, log } from 'evlog'
 
-import { getConfig } from '#services'
+import { config } from '#services'
 import { loggerMethods } from '../logger.ts'
 
 /** Evlog configuration is process-wide, so initialize it only for the selected backend. */
 export function createEvlogLogger(instanceId: string) {
-  const config = getConfig()
   const level = config.serverLogLevel
 
   initLogger({

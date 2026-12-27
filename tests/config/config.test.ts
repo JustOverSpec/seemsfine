@@ -94,11 +94,18 @@ test.each([
   expect(result.stdout.toString()).toBe('')
 })
 
-test('the shared config reports validated settings once across both exports, even with silent application logs', () => {
+test('explicit initialization shares one validated configuration across all public imports', () => {
   const script = [
     "import { config } from 'seemsfine/config'",
     "import { config as serverConfig } from 'seemsfine'",
-    'if (config !== serverConfig) throw new Error("Expected one shared config")',
+    "import { config as settings, initializeConfig } from 'seemsfine/services'",
+    "import assert from 'node:assert/strict'",
+    'assert.throws(() => config.deploymentMode, /initializeConfig/)',
+    'initializeConfig()',
+    'assert.equal(config, settings)',
+    'assert.equal(config, serverConfig)',
+    'assert.ok(Object.isFrozen(config))',
+    'initializeConfig()',
     'void config.serverListenPort',
     'void serverConfig.deploymentMode',
   ].join('\n')
@@ -120,9 +127,9 @@ test('the shared config reports validated settings once across both exports, eve
 test('startup is silent by default and parsing an explicit environment never prints a report', () => {
   const script = `
     import { FineConfig } from 'seemsfine/config'
-    import { getConfig } from 'seemsfine/services'
+    import { initializeConfig } from 'seemsfine/services'
     new FineConfig({ FINE_SERVER_SILENT_STARTUP: 'false' })
-    void getConfig().serverListenPort
+    initializeConfig()
   `
   const result = runScript(script, {})
 
@@ -131,13 +138,10 @@ test('startup is silent by default and parsing an explicit environment never pri
 })
 
 test('the startup report wraps long IPv6 addresses within 80 columns', () => {
-  const { stderr: table } = runScript(
-    "import { getConfig } from 'seemsfine/services'; void getConfig().serverListenIp",
-    {
-      FINE_SERVER_SILENT_STARTUP: 'false',
-      FINE_SERVER_LISTEN_IP: '2001:0db8:1234:5678:90ab:cdef:1234:5678',
-    },
-  )
+  const { stderr: table } = runScript("import { initializeConfig } from 'seemsfine/services'; initializeConfig()", {
+    FINE_SERVER_SILENT_STARTUP: 'false',
+    FINE_SERVER_LISTEN_IP: '2001:0db8:1234:5678:90ab:cdef:1234:5678',
+  })
 
   expect(table).toContain(
     `${'FINE_SERVER_LISTEN_IP'.padEnd(39)} 2001:0db8:1234:5678:90ab:cdef:12 environ\n${' '.repeat(40)}34:5678\n`,
@@ -161,21 +165,21 @@ test('SQLite uses the local runtime directory unless a path is supplied', () => 
   expect(new FineConfig({ FINE_SQLITE_PATH: ' :memory: ' }).sqlitePath).toBe(':memory:')
 })
 
-test('imports and key enumeration leave the environment untouched until a setting is read', () => {
+test('imports and server construction leave every service unavailable until explicit startup', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { FineConfig, FineServer } from 'seemsfine'
-    import { getConfig } from 'seemsfine/services'
+    import { FineServer } from 'seemsfine'
+    import { config, logger } from 'seemsfine/services'
     import 'seemsfine/config'
     import 'seemsfine/datastores'
     import 'seemsfine/middleware'
     import 'seemsfine/models'
-    const config = getConfig()
     const app = new FineServer()
     app.get('/', c => c.text('not ready'))
     assert.equal((await app.request('/')).status, 503)
-    assert.ok(Object.isFrozen(config))
-    assert.deepEqual(Object.keys(config), Object.keys(new FineConfig({})))
+    assert.throws(() => config.serverListenPort, /initializeConfig/)
+    assert.throws(() => app.config.deploymentMode, /initializeConfig/)
+    assert.throws(() => logger.info, /initializeLogger/)
   `
   const result = runScript(script, {
     FINE_DEPLOYMENT_MODE: 'invalid',
@@ -187,20 +191,22 @@ test('imports and key enumeration leave the environment untouched until a settin
   expect(result.stdout).toBe('')
 })
 
-test('the first read validates all settings, retries after failure and freezes one successful snapshot', () => {
+test('opening validates all settings, retries after failure and freezes one successful snapshot', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { ConfigurationError, FineServer } from 'seemsfine'
-    import { getConfig } from 'seemsfine/services'
-    const config = getConfig()
-    assert.throws(() => config.serverListenIp, ConfigurationError)
+    import { ConfigurationError, FineConfig, FineServer } from 'seemsfine'
+    import { config, initializeConfig } from 'seemsfine/services'
+    assert.throws(initializeConfig, ConfigurationError)
     const app = new FineServer()
     await assert.rejects(app.open(), ConfigurationError)
+    assert.throws(() => config.serverListenIp, /initializeConfig/)
     process.env.FINE_SERVER_LISTEN_PORT = '4100'
+    await app.open()
     assert.equal(config.serverListenIp, '0.0.0.0')
     process.env.FINE_SERVER_LISTEN_PORT = '4200'
-    assert.equal(getConfig().serverListenPort, 4100)
-    await app.open()
+    initializeConfig()
+    assert.equal(config.serverListenPort, 4100)
+    assert.deepEqual(Object.keys(config), Object.keys(new FineConfig({})))
     assert.equal(app.config, config)
     assert.equal(app.port, 4100)
     await app.close()

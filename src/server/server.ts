@@ -13,7 +13,7 @@ import { enforceUniqueConstraints } from '#datastores/constraints'
 import { OutputValidationError } from '#errors'
 import { domain, requestContext } from '#middleware'
 import { TenantResource } from '#models'
-import { getConfig, getDatastore, getLogger } from '#services'
+import { config, initializeConfig, initializeLogger, logger } from '#services'
 import {
   handleError,
   handleNotFound,
@@ -26,7 +26,7 @@ import {
 } from '#web'
 import { DeploymentController } from '../controllers/deployment-controller.ts'
 import { isTenantDomain } from '../middleware/domain.ts'
-import { claimServer, releaseServer } from './active-server.ts'
+import { claimServer, releaseServer, setActiveDatastore } from './active-server.ts'
 import { Collection } from './collection.ts'
 import { Inclusion } from './inclusion.ts'
 
@@ -57,7 +57,6 @@ const tenants = new Collection({
 })
 
 export class FineServer extends Hono<ServerEnv> {
-  readonly config = getConfig()
   readonly #supplied?: Datastore
   readonly #inclusion = new Inclusion()
   readonly #collections = new Map<string, Collection>()
@@ -79,7 +78,7 @@ export class FineServer extends Hono<ServerEnv> {
       c.set('getDatastore', () => {
         if (this.#servicesReady !== services) throw new Error('The server has closed')
 
-        return getDatastore()
+        return services.datastore
       })
 
       return services.middleware(c, next)
@@ -88,7 +87,7 @@ export class FineServer extends Hono<ServerEnv> {
     const management = this.#collectionHandlers(tenants, authorizeTenants)
 
     this.use('/tenants', async (c, next) => {
-      if (this.config.deploymentMode === 'SOLO') return next()
+      if (config.deploymentMode === 'SOLO') return next()
       if (c.var.tenant) return c.notFound()
       if (c.req.method === 'POST') return management.create(c)
       if (c.req.method === 'GET' || c.req.method === 'HEAD') return management.list(c)
@@ -96,7 +95,7 @@ export class FineServer extends Hono<ServerEnv> {
       return c.notFound()
     })
     this.use('/tenant', async (c, next) => {
-      if (this.config.deploymentMode === 'SOLO') return next()
+      if (config.deploymentMode === 'SOLO') return next()
       const tenant = c.var.tenant
 
       if (!tenant) return c.notFound()
@@ -107,7 +106,7 @@ export class FineServer extends Hono<ServerEnv> {
       return c.notFound()
     })
     this.use(async (c, next) => {
-      if (this.config.deploymentMode === 'MULTI' && !c.var.tenant) return c.notFound()
+      if (config.deploymentMode === 'MULTI' && !c.var.tenant) return c.notFound()
 
       return next()
     })
@@ -236,14 +235,19 @@ export class FineServer extends Hono<ServerEnv> {
     }
   }
 
+  /** Follow explicit initialization even when the server was constructed before startup. */
+  get config() {
+    return config
+  }
+
   /** Read the configured listen address when the runtime needs it. */
   get hostname() {
-    return this.config.serverListenIp
+    return config.serverListenIp
   }
 
   /** Read the configured listen port when the runtime needs it. */
   get port() {
-    return this.config.serverListenPort
+    return config.serverListenPort
   }
 
   /** Return the application logger while this server is ready. */
@@ -272,7 +276,10 @@ export class FineServer extends Hono<ServerEnv> {
       const services = await opening
 
       // A close can retire this attempt while its logger or datastore is still starting.
-      if (this.#opening === opening) this.#servicesReady = services
+      if (this.#opening === opening) {
+        this.#servicesReady = services
+        setActiveDatastore(this, services.datastore)
+      }
     } catch (error) {
       if (this.#opening === opening) {
         this.#opening = undefined
@@ -315,7 +322,8 @@ export class FineServer extends Hono<ServerEnv> {
   async #initialize(): Promise<ServerServices> {
     if (this.#closing) await this.#closing
 
-    const multi = this.config.deploymentMode === 'MULTI'
+    initializeConfig()
+    const multi = config.deploymentMode === 'MULTI'
 
     if (multi) {
       for (const { path } of this.#collections.values()) {
@@ -323,7 +331,7 @@ export class FineServer extends Hono<ServerEnv> {
       }
     }
 
-    const logger = await getLogger()
+    await initializeLogger()
     const context = requestContext(logger)
     const middleware = multi ? every(context, domain()) : context
     const datastore = this.#supplied ?? (await openDatastore())
@@ -343,7 +351,7 @@ export class FineServer extends Hono<ServerEnv> {
       throw error
     }
 
-    if (!this.config.serverSilentStartup) console.error('🏢 datastore ready')
+    if (!config.serverSilentStartup) console.error('🏢 datastore ready')
 
     return { logger, datastore, middleware }
   }
@@ -358,6 +366,7 @@ export class FineServer extends Hono<ServerEnv> {
     if (!opening) return this.#closing ?? Promise.resolve()
     this.#opening = undefined
     this.#servicesReady = undefined
+    setActiveDatastore(this)
 
     const closing = opening
       .then(

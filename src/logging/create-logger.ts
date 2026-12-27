@@ -1,5 +1,5 @@
 import type { Logger } from './logger.ts'
-import { getConfig } from '#services'
+import { config } from '#services'
 
 // Check only the peer itself so errors inside installed packages still reach the caller unchanged.
 function requirePeer(name: string) {
@@ -16,7 +16,6 @@ function requirePeer(name: string) {
 
 /** Create the configured application logger with this process's instance ID. */
 export async function createLogger(): Promise<Logger> {
-  const config = getConfig()
   const instanceId = crypto.randomUUID()
 
   switch (config.serverLogLibrary) {

@@ -8,7 +8,7 @@ import { runScript } from '../run-script.ts'
 /** Start a fresh application so each setting takes effect before the logger is created. */
 function runLogger(script: string, env: Record<string, string> = {}) {
   const result = runScript(
-    `import { getLogger } from 'seemsfine/services'; const logger = await getLogger(); ${script}`,
+    `import { initializeLogger, logger } from 'seemsfine/services'; await initializeLogger(); ${script}`,
     { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
   )
 
@@ -135,15 +135,16 @@ test.each([
     const script = `
       import assert from 'node:assert/strict'
       import { FineServer } from 'seemsfine'
-      import { getLogger } from 'seemsfine/services'
+      import { initializeLogger, logger } from 'seemsfine/services'
       const opening = new FineServer().open()
-      const failed = await Promise.allSettled([opening, getLogger()])
+      const failed = await Promise.allSettled([opening, initializeLogger()])
       const [first, second] = failed
       assert.equal(first.status, 'rejected')
       assert.equal(second.status, 'rejected')
       assert.equal(first.reason, second.reason)
+      assert.throws(() => logger.error, /initializeLogger/)
       assert.ok(first.reason.message.includes('bun add ' + process.argv[1]))
-      await assert.rejects(getLogger(), (error) => error !== first.reason && error.message === first.reason.message)
+      await assert.rejects(initializeLogger(), (error) => error !== first.reason && error.message === first.reason.message)
     `
     const result = Bun.spawnSync([process.execPath, '--no-install', '--no-env-file', '-e', script, dependency], {
       cwd,
@@ -166,10 +167,16 @@ test.each([
 test('standalone callers share one logger without opening a datastore', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { getLogger } from 'seemsfine/services'
-    const [first, second] = await Promise.all([getLogger(), getLogger()])
-    assert.equal(first, second)
-    assert.equal(first, await getLogger())
+    import { config, initializeLogger, logger } from 'seemsfine/services'
+    assert.throws(() => logger.info, /initializeLogger/)
+    const pending = initializeLogger()
+    assert.throws(() => logger.info, /initializeLogger/)
+    await Promise.all([pending, initializeLogger()])
+    assert.ok(Object.isFrozen(config))
+    const first = logger
+    assert.equal(typeof first.info, 'function')
+    await initializeLogger()
+    assert.equal(first, logger)
   `
 
   runScript(script, { FINE_SQLITE_PATH: import.meta.dir })
@@ -179,10 +186,12 @@ test('startup reports logging once and no datastore success when the connection 
   const script = `
     import assert from 'node:assert/strict'
     import { ConnectionError, FineServer } from 'seemsfine'
-    import { getLogger } from 'seemsfine/services'
+    import { initializeLogger, logger, datastore } from 'seemsfine/services'
     const app = new FineServer()
-    await Promise.all([getLogger(), assert.rejects(app.open(), ConnectionError)])
+    await Promise.all([initializeLogger(), assert.rejects(app.open(), ConnectionError)])
     await assert.rejects(app.open(), ConnectionError)
+    assert.equal(typeof logger.info, 'function')
+    assert.throws(() => datastore.ping, /open/)
   `
   const result = runScript(script, { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SQLITE_PATH: import.meta.dir })
 
@@ -190,44 +199,50 @@ test('startup reports logging once and no datastore success when the connection 
   expect(result.stderr.trim()).toEndWith('🛠️  configuration applied\n📝 logging configured')
 })
 
-test('services share the lazy application config and logger with the original exports', () => {
+test('a server shares the explicitly initialized process services across openings', () => {
   const script = `
     import assert from 'node:assert/strict'
-    import { FineServer, getLogger as originalLogger } from 'seemsfine'
-    import { config } from 'seemsfine/config'
-    import { getConfig, getLogger } from 'seemsfine/services'
-    const settings = getConfig()
-    assert.equal(settings, config)
-    assert.equal(settings, new FineServer().config)
-    assert.ok(Object.isFrozen(settings))
+    import { config, initializeLogger, logger } from 'seemsfine/services'
+    import { FineServer } from 'seemsfine'
+    const app = new FineServer()
     process.env.FINE_SERVER_LISTEN_PORT = '4100'
+    await initializeLogger()
+    const settings = config
+    const log = logger
     assert.equal(settings.serverListenPort, 4100)
-    assert.equal(await getLogger(), await originalLogger())
+    for (const server of [app, new FineServer()]) {
+      await server.open()
+      assert.equal(settings, server.config)
+      assert.equal(log, server.logger)
+      await server.close()
+      assert.equal(settings, config)
+      assert.equal(log, logger)
+    }
   `
-  const result = runScript(script, { FINE_SERVER_LISTEN_PORT: 'invalid' })
+  const result = runScript(script, { FINE_SERVER_LISTEN_PORT: 'invalid', FINE_SQLITE_PATH: ':memory:' })
 
   expect(result.stderr).toBe('')
   expect(result.stdout).toBe('')
 })
 
-test('getDatastore follows the server lifetime and startup is silent by default', () => {
+test('the datastore binding follows the server lifetime and startup is silent by default', () => {
   const script = `
     import assert from 'node:assert/strict'
     import { FineServer } from 'seemsfine'
-    import { getDatastore } from 'seemsfine/services'
+    import { datastore } from 'seemsfine/services'
     const app = new FineServer()
-    assert.throws(() => getDatastore(), /open/)
+    assert.throws(() => datastore.ping, /open/)
     const opening = app.open()
-    assert.throws(() => getDatastore(), /open/)
+    assert.throws(() => datastore.ping, /open/)
     await opening
-    const original = getDatastore()
+    const original = datastore
     assert.equal(original, app.datastore)
     const closing = app.close()
-    assert.throws(() => getDatastore(), /open/)
+    assert.throws(() => datastore.ping, /open/)
     await closing
-    assert.throws(() => getDatastore(), /open/)
+    assert.throws(() => datastore.ping, /open/)
     await app.open()
-    assert.notEqual(getDatastore(), original)
+    assert.notEqual(datastore, original)
     await app.close()
   `
   const result = runScript(script, { FINE_SQLITE_PATH: ':memory:' })

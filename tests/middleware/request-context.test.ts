@@ -2,9 +2,10 @@ import { expect, test } from 'bun:test'
 import { Hono } from 'hono'
 
 import { requestContext } from '#middleware'
-import { getLogger } from '#services'
+import { initializeLogger, logger } from '#services'
 
-const logger = await getLogger()
+await initializeLogger()
+
 const uuid = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/
 
 test('standalone Hono resolves client IDs before handlers and returns the same ID', async () => {

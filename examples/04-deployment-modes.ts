@@ -1,5 +1,6 @@
 import { FineServer } from 'seemsfine'
 import { createSqliteDatastore } from 'seemsfine/datastores'
+import { config } from 'seemsfine/services'
 
 // FINE_DEPLOYMENT_MODE=MULTI bun examples/04-deployment-modes.ts
 // Only this demo's in-process setup requests carry the private environment object.
@@ -13,8 +14,8 @@ app.get('/', (c) => c.text(`Hello ${c.var.tenant?.name ?? 'Solo'}!`))
 
 await app.open()
 
-if (app.config.deploymentMode === 'MULTI') {
-  const base = app.config.deploymentDomain
+if (config.deploymentMode === 'MULTI') {
+  const base = config.deploymentDomain
 
   for (const name of ['Blue', 'Green']) {
     const domain = `${name.toLowerCase()}.${base}`
