@@ -10,9 +10,15 @@ import { getConfig } from '#services'
 if (getConfig().sqlitePath !== ':memory:') throw new Error('Record tests require FINE_SQLITE_PATH=:memory:')
 
 let store: Datastore
+let solo: GenericOperations
+let blue: GenericOperations
+let green: GenericOperations
 
 beforeEach(async () => {
   store = await openDatastore()
+  solo = store.scope({ solo: true })
+  blue = store.scope({ tenantId: 'blue' })
+  green = store.scope({ tenantId: 'green' })
 })
 
 afterEach(() => store.close())
@@ -40,31 +46,27 @@ test('record access requires an explicit Solo or tenant scope', () => {
 
 test('a scope captures its tenant and isolates IDs by owner and collection', async () => {
   const owner = { tenantId: 'blue' }
-  const blue: GenericOperations = store.scope(owner)
-  const green = store.scope({ tenantId: 'green' })
-  const solo = store.scope({ solo: true })
+  const captured = store.scope(owner)
   const note = { id: 'same', tags: [null, 'abc'], data: { count: 0, active: true } }
 
   owner.tenantId = 'green'
-  await blue.create('notes', note)
+  await captured.create('notes', note)
   expect(await store.scope({ tenantId: 'blue' }).get('notes', 'same')).toEqual(note)
   expect(await green.get('notes', 'same')).toBeNull()
   expect(await solo.get('notes', 'same')).toBeNull()
-  expect(await blue.get('archive', 'same')).toBeNull()
+  expect(await captured.get('archive', 'same')).toBeNull()
   await green.create('notes', { id: 'same', value: 1 })
   await solo.create('notes', { id: 'same', value: 2 })
-  await blue.create('archive', { id: 'same', value: 3 })
-  await expect(blue.create('notes', note)).rejects.toMatchObject({
+  await captured.create('archive', { id: 'same', value: 3 })
+  await expect(captured.create('notes', note)).rejects.toMatchObject({
     name: 'UniqueViolationError',
     status: 409,
     detail: 'id',
   })
-  expect(await blue.get('notes', 'same')).toEqual(note)
+  expect(await captured.get('notes', 'same')).toEqual(note)
 })
 
 test('a batch returns each requested record once within its collection and owner', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
   const first = { id: 'same', label: 'blue' }
   const second = { id: 'a"b', tags: ['special'] }
 
@@ -83,23 +85,21 @@ test('a batch returns each requested record once within its collection and owner
 })
 
 test('batch reads validate each ID and bind only those IDs, even if the array defines toJSON', async () => {
-  const notes = store.scope({ solo: true })
   const ids = Object.assign(['requested'], { toJSON: () => ['other'] })
 
-  await notes.create('notes', { id: 'requested' })
-  await notes.create('notes', { id: 'other' })
-  expect([...(await notes.getMany('notes', ids)).keys()]).toEqual(['requested'])
+  await solo.create('notes', { id: 'requested' })
+  await solo.create('notes', { id: 'other' })
+  expect([...(await solo.getMany('notes', ids)).keys()]).toEqual(['requested'])
 
   for (const invalid of [[''], ['a', ' '], ['b\0'], ['\ud800'], [1], Array<string>(1), 'a']) {
-    await expect(notes.getMany('notes', invalid as string[])).rejects.toBeInstanceOf(TypeError)
+    await expect(solo.getMany('notes', invalid as string[])).rejects.toBeInstanceOf(TypeError)
   }
 })
 
 test('detached operations retain the original scope even with a different receiver', async () => {
   const { scope } = store
-  const blue = scope({ tenantId: 'blue' })
-  const green = scope({ tenantId: 'green' })
-  const { create, get } = blue
+  const bound = scope({ tenantId: 'blue' })
+  const { create, get } = bound
   const note = { id: 'a' }
 
   await create.call(green, 'notes', note)
@@ -108,7 +108,6 @@ test('detached operations retain the original scope even with a different receiv
 })
 
 test('invalid, non-JSON or ownership-bearing records are refused before storage', async () => {
-  const notes = store.scope({ solo: true })
   const cycle: Record<string, unknown> = {}
 
   cycle.self = cycle
@@ -122,19 +121,18 @@ test('invalid, non-JSON or ownership-bearing records are refused before storage'
     {},
     { id: '' },
   ]) {
-    await expect(notes.create('notes', invalid as DatastoreRecord)).rejects.toBeInstanceOf(InputValidationError)
+    await expect(solo.create('notes', invalid as DatastoreRecord)).rejects.toBeInstanceOf(InputValidationError)
   }
 
-  expect(await notes.get('notes', 'a')).toBeNull()
+  expect(await solo.get('notes', 'a')).toBeNull()
 })
 
 test('literal __proto__ fields are preserved and validated at every depth', async () => {
-  const notes = store.scope({ solo: true })
   const record = { id: 'a', ['__proto__']: { nested: true }, tags: [{ ['__proto__']: 'value' }] }
 
   expect(DatastoreRecord.parse(record)).toEqual(record)
-  await notes.create('notes', record)
-  expect(await notes.get('notes', 'a')).toEqual(record)
+  await solo.create('notes', record)
+  expect(await solo.get('notes', 'a')).toEqual(record)
 
   const invalidRecords: unknown[] = [
     { id: 'b', ['__proto__']: NaN },
@@ -143,15 +141,13 @@ test('literal __proto__ fields are preserved and validated at every depth', asyn
 
   for (const invalid of invalidRecords) {
     expect(DatastoreRecord.safeParse(invalid).success).toBe(false)
-    await expect(notes.create('notes', invalid as DatastoreRecord)).rejects.toBeInstanceOf(InputValidationError)
+    await expect(solo.create('notes', invalid as DatastoreRecord)).rejects.toBeInstanceOf(InputValidationError)
   }
 
-  expect(await notes.get('notes', 'b')).toBeNull()
+  expect(await solo.get('notes', 'b')).toBeNull()
 })
 
 test('replacement compares the complete expected record within the selected owner and collection', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
   const original = { id: 'a', data: { tags: ['one', null] } }
   const next = { id: 'a', title: 'Revised' }
 
@@ -168,8 +164,6 @@ test('replacement compares the complete expected record within the selected owne
 })
 
 test('delete reports absence without touching a different tenant or collection', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
   const note = { id: 'a' }
 
   await blue.create('notes', note)
@@ -184,8 +178,6 @@ test('delete reports absence without touching a different tenant or collection',
 const page = { offset: 0, limit: 10 }
 
 test('pages count only this owner’s collection and keep insertion order across updates', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
   const first = { id: 'z' }
   const second = { id: 'a' }
   const updated = { id: 'z', done: true }
@@ -211,7 +203,6 @@ test('pages count only this owner’s collection and keep insertion order across
 })
 
 test('filters require every top-level value to match by JSON type and value', async () => {
-  const solo = store.scope({ solo: true })
   const values = [5, '5', true, 1, false, 0, 'null', 'open', 'Open', 'a\0b', 1234567890123456800]
   const records = values.map((code, index) => ({ id: String(index), code, active: true }))
 
@@ -231,7 +222,6 @@ test('filters require every top-level value to match by JSON type and value', as
 })
 
 test('multi-field sort treats nulls as lowest and keeps insertion order for ties', async () => {
-  const solo = store.scope({ solo: true })
   const records: DatastoreRecord[] = [
     { id: 'z', active: true, title: '😀' },
     { id: 'a', active: true, title: '😀' },
@@ -257,9 +247,6 @@ test('multi-field sort treats nulls as lowest and keeps insertion order for ties
 })
 
 test('unique fields compare exact JSON within each collection and owner and exempt null or missing values', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
-  const solo = store.scope({ solo: true })
   const codes = [5, '5', 1, true, false, 0, 'Open', 'open', 'null', { value: 1 }, ['x'], 'a\0b']
 
   await expect(store.enforceUnique('notes', ['code'])).resolves.toBeUndefined()
@@ -285,7 +272,6 @@ test('unique fields compare exact JSON within each collection and owner and exem
 })
 
 test('unique updates fail atomically, and deletion releases the value', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
   const original = { id: 'a', code: 'first' }
   const next = { id: 'a', code: 'second' }
 
@@ -302,50 +288,44 @@ test('unique updates fail atomically, and deletion releases the value', async ()
 })
 
 test('registration replaces the entire rule set or preserves it on conflict', async () => {
-  const notes = store.scope({ solo: true })
-
   await store.enforceUnique('notes', ['code'])
-  await notes.create('notes', { id: 'a', code: 'one', title: 'same' })
-  await notes.create('notes', { id: 'b', code: 'two', title: 'same' })
+  await solo.create('notes', { id: 'a', code: 'one', title: 'same' })
+  await solo.create('notes', { id: 'b', code: 'two', title: 'same' })
   await expect(store.enforceUnique('notes', ['other', 'title'])).rejects.toMatchObject({
     name: 'UniqueViolationError',
     detail: 'title',
   })
-  await expect(notes.create('notes', { id: 'c', code: 'one' })).rejects.toMatchObject({ detail: 'code' })
-  await notes.create('notes', { id: 'd', other: 2 })
-  await notes.create('notes', { id: 'e', other: 2 })
+  await expect(solo.create('notes', { id: 'c', code: 'one' })).rejects.toMatchObject({ detail: 'code' })
+  await solo.create('notes', { id: 'd', other: 2 })
+  await solo.create('notes', { id: 'e', other: 2 })
   await store.enforceUnique('notes', [])
-  await notes.create('notes', { id: 'c', code: 'one' })
+  await solo.create('notes', { id: 'c', code: 'one' })
 })
 
 test('a custom JSON encoding or inherited ID cannot change stored identity', async () => {
-  const notes = store.scope({ solo: true })
   const disguised = Object.defineProperty({ id: 'a' }, 'toJSON', { value: () => ({ id: 'b', tenantId: 'green' }) })
 
   let reads = 0
   const changing = Object.defineProperty({}, 'id', { enumerable: true, get: () => (++reads === 1 ? 'a' : '') })
 
   for (const record of [disguised, changing, Object.create({ id: 'a' })]) {
-    await expect(notes.create('notes', record)).rejects.toBeInstanceOf(InputValidationError)
+    await expect(solo.create('notes', record)).rejects.toBeInstanceOf(InputValidationError)
   }
 
-  expect(await notes.get('notes', 'a')).toBeNull()
+  expect(await solo.get('notes', 'a')).toBeNull()
 })
 
 test('closed connections reject scoped operations with ConnectionError', async () => {
-  const records = store.scope({ solo: true })
-
   await store.close()
-  await expect(records.get('notes', 'a')).rejects.toBeInstanceOf(ConnectionError)
-  await expect(records.getMany('notes', [])).rejects.toBeInstanceOf(ConnectionError)
-  await expect(records.create('notes', { id: 'b' })).rejects.toBeInstanceOf(ConnectionError)
+  await expect(solo.get('notes', 'a')).rejects.toBeInstanceOf(ConnectionError)
+  await expect(solo.getMany('notes', [])).rejects.toBeInstanceOf(ConnectionError)
+  await expect(solo.create('notes', { id: 'b' })).rejects.toBeInstanceOf(ConnectionError)
   await expect(store.enforceUnique('notes', [])).rejects.toBeInstanceOf(ConnectionError)
 })
 
 test.each(["it's", "') OR 1=1 --", '%', '$', 'a.b', 'a[0]', 'a"."b', 'a\\b', '__proto__', 'constructor'])(
   'field and collection names remain literal for %s',
   async (field) => {
-    const solo = store.scope({ solo: true })
     const record = { id: 'one', [field]: '%' }
     const filters = [{ field, value: '%' }]
 
@@ -360,8 +340,6 @@ test.each(["it's", "') OR 1=1 --", '%', '$', 'a.b', 'a[0]', 'a"."b', 'a\\b', '__
 )
 
 test('compound uniqueness compares complete field groups within each owner', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
   const note = { id: 'a', category: 'private', code: 'X' }
 
   await store.enforceUnique('notes', [{ fields: ['category', 'code'] }])
@@ -378,16 +356,15 @@ test('compound uniqueness compares complete field groups within each owner', asy
 })
 
 test('conditional uniqueness checks every literal predicate on create and update', async () => {
-  const notes = store.scope({ solo: true })
   const where = { active: true, "it's.open": "O'Brien", version: 1, deleted: null }
   const note = { ...where, id: 'a', category: 'Blue', code: 'X' }
 
   await store.enforceUnique('notes', [{ fields: ['category', 'code'], caseSensitive: false, where }])
-  await notes.create('notes', note)
-  await notes.create('notes', { ...note, id: 'b', active: 1 })
-  await notes.create('notes', { ...note, id: 'c', "it's.open": "o'brien" })
-  await notes.create('notes', { ...note, id: 'd', version: '1' })
-  await notes.create('notes', {
+  await solo.create('notes', note)
+  await solo.create('notes', { ...note, id: 'b', active: 1 })
+  await solo.create('notes', { ...note, id: 'c', "it's.open": "o'brien" })
+  await solo.create('notes', { ...note, id: 'd', version: '1' })
+  await solo.create('notes', {
     id: 'e',
     active: true,
     "it's.open": "O'Brien",
@@ -399,35 +376,32 @@ test('conditional uniqueness checks every literal predicate on create and update
   const inactive = { ...note, id: 'f', active: false, category: 'blue', code: 'x' }
   const active = { ...inactive, active: true }
 
-  await notes.create('notes', inactive)
-  await expect(notes.update('notes', active, inactive)).rejects.toMatchObject({ detail: 'category, code' })
-  expect(await notes.get('notes', 'f')).toEqual(inactive)
-  await notes.update('notes', { ...note, active: false }, note)
-  expect(await notes.update('notes', active, inactive)).toBe(true)
+  await solo.create('notes', inactive)
+  await expect(solo.update('notes', active, inactive)).rejects.toMatchObject({ detail: 'category, code' })
+  expect(await solo.get('notes', 'f')).toEqual(inactive)
+  await solo.update('notes', { ...note, active: false }, note)
+  expect(await solo.update('notes', active, inactive)).toBe(true)
 })
 
 test('replacing options under the same name rolls back if existing records clash', async () => {
-  const notes = store.scope({ solo: true })
   const rule = { name: 'activeCode', fields: ['code'], where: { active: true } }
 
   await store.enforceUnique('notes', [rule])
-  await notes.create('notes', { id: 'a', code: 'A', active: true })
-  await notes.create('notes', { id: 'b', code: 'a', active: true })
+  await solo.create('notes', { id: 'a', code: 'A', active: true })
+  await solo.create('notes', { id: 'b', code: 'a', active: true })
   await expect(store.enforceUnique('notes', [{ ...rule, caseSensitive: false }])).rejects.toMatchObject({
     detail: 'activeCode',
   })
-  await expect(notes.create('notes', { id: 'c', code: 'a', active: true })).rejects.toMatchObject({
+  await expect(solo.create('notes', { id: 'c', code: 'a', active: true })).rejects.toMatchObject({
     detail: 'activeCode',
   })
   await store.enforceUnique('notes', [{ ...rule, where: { active: false } }])
-  await notes.create('notes', { id: 'c', code: 'a', active: true })
+  await solo.create('notes', { id: 'c', code: 'a', active: true })
 })
 
 test('invalid uniqueness options never replace an active rule', async () => {
-  const notes = store.scope({ solo: true })
-
   await store.enforceUnique('notes', ['code'])
-  await notes.create('notes', { id: 'a', code: 'A' })
+  await solo.create('notes', { id: 'a', code: 'A' })
 
   for (const invalid of [
     'other',
@@ -447,12 +421,10 @@ test('invalid uniqueness options never replace an active rule', async () => {
     await expect(store.enforceUnique('notes', invalid)).rejects.toBeInstanceOf(TypeError)
   }
 
-  await expect(notes.create('notes', { id: 'b', code: 'A' })).rejects.toMatchObject({ detail: 'code' })
+  await expect(solo.create('notes', { id: 'b', code: 'A' })).rejects.toMatchObject({ detail: 'code' })
 })
 
 test('datastore comparisons exclude other JSON types and validate operators before querying', async () => {
-  const records = store.scope({ tenantId: 'blue' })
-  const page = { offset: 0, limit: 10 }
   const date = { id: 'date', value: '2024-01-01' }
   const number = { id: 'number', value: 1 }
   const rows: DatastoreRecord[] = [
@@ -464,7 +436,7 @@ test('datastore comparisons exclude other JSON types and validate operators befo
   ]
 
   for (const row of rows) {
-    await records.create('mixed', row)
+    await blue.create('mixed', row)
   }
 
   for (const [filter, expected] of [
@@ -472,7 +444,7 @@ test('datastore comparisons exclude other JSON types and validate operators befo
     [{ operator: 'gt', value: 0 }, number],
     [{ operator: 'ne', value: 2 }, number],
   ] as const) {
-    const result = await records.list('mixed', { ...page, filters: [{ field: 'value', ...filter }] })
+    const result = await blue.list('mixed', { ...page, filters: [{ field: 'value', ...filter }] })
 
     expect(result).toEqual({ records: [expected], total: 1 })
   }
@@ -483,7 +455,7 @@ test('datastore comparisons exclude other JSON types and validate operators befo
     { operator: 'lte', value: true },
     { format: 'date', operator: 'eq', value: 'invalid' },
   ] as const) {
-    await expect(records.list('mixed', { ...page, filters: [{ field: 'value', ...filter }] })).rejects.toThrow(
+    await expect(blue.list('mixed', { ...page, filters: [{ field: 'value', ...filter }] })).rejects.toThrow(
       InputValidationError,
     )
   }

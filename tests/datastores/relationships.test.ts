@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 
-import type { Relationship, SqliteDatastore } from '#datastores'
+import type { GenericOperations, Relationship, SqliteDatastore } from '#datastores'
 import { createSqliteDatastore } from '#datastores'
 import { RecordNotFoundError } from '#errors'
 
 let store: SqliteDatastore
+let solo: GenericOperations
+let blue: GenericOperations
+let green: GenericOperations
 const customer: Relationship = {
   field: 'customerId',
   target: 'customers',
@@ -16,13 +19,14 @@ const customer: Relationship = {
 
 beforeEach(() => {
   store = createSqliteDatastore(':memory:')
+  solo = store.scope({ solo: true })
+  blue = store.scope({ tenantId: 'blue' })
+  green = store.scope({ tenantId: 'green' })
 })
 
 afterEach(() => store.close())
 
 test('a write can only reference a string ID in the same collection and owner', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
   const booking = { id: 'b', customerId: '1' }
 
   await store.enforceRelationships(new Map([['bookings', [customer]]]))
@@ -45,7 +49,6 @@ test('a write can only reference a string ID in the same collection and owner', 
 })
 
 test('only optional fields may be absent and only nullable fields may be null', async () => {
-  const records = store.scope({ solo: true })
   const optional = { ...customer, required: false }
   const nullable = { ...customer, nullable: true }
 
@@ -55,28 +58,24 @@ test('only optional fields may be absent and only nullable fields may be null', 
       ['orders', [nullable]],
     ]),
   )
-  await records.create('bookings', { id: 'b' })
-  await records.create('orders', { id: 'o', customerId: null })
-  await expect(records.create('bookings', { id: 'x', customerId: null })).rejects.toBeInstanceOf(RecordNotFoundError)
-  await expect(records.create('orders', { id: 'x' })).rejects.toBeInstanceOf(RecordNotFoundError)
+  await solo.create('bookings', { id: 'b' })
+  await solo.create('orders', { id: 'o', customerId: null })
+  await expect(solo.create('bookings', { id: 'x', customerId: null })).rejects.toBeInstanceOf(RecordNotFoundError)
+  await expect(solo.create('orders', { id: 'x' })).rejects.toBeInstanceOf(RecordNotFoundError)
 })
 
 test('a parent cannot be reassigned even when the other parent exists', async () => {
-  const records = store.scope({ solo: true })
   const booking = { id: 'b', customerId: 'a' }
 
   await store.enforceRelationships(new Map([['bookings', [{ ...customer, parent: true }]]]))
-  await records.create('customers', { id: 'a' })
-  await records.create('customers', { id: 'b' })
-  await records.create('bookings', booking)
-  await expect(records.update('bookings', { id: 'b', customerId: 'b' }, booking)).rejects.toMatchObject({ status: 409 })
-  expect(await records.get('bookings', 'b')).toEqual(booking)
+  await solo.create('customers', { id: 'a' })
+  await solo.create('customers', { id: 'b' })
+  await solo.create('bookings', booking)
+  await expect(solo.update('bookings', { id: 'b', customerId: 'b' }, booking)).rejects.toMatchObject({ status: 409 })
+  expect(await solo.get('bookings', 'b')).toEqual(booking)
 })
 
 test('restrict blocks deleting referenced targets in the same owner only', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
-
   await store.enforceRelationships(new Map([['bookings', [customer]]]))
   await blue.create('customers', { id: 'a' })
   await green.create('customers', { id: 'a' })
@@ -88,8 +87,6 @@ test('restrict blocks deleting referenced targets in the same owner only', async
 })
 
 test('nested cascades are owner-scoped and roll back when a descendant is protected', async () => {
-  const blue = store.scope({ tenantId: 'blue' })
-  const green = store.scope({ tenantId: 'green' })
   const booking = { ...customer, field: 'bookingId', target: 'bookings' }
 
   await store.enforceRelationships(
@@ -117,37 +114,34 @@ test('nested cascades are owner-scoped and roll back when a descendant is protec
 })
 
 test('setNull clears a literal field, refreshes updatedAt and retains the dependent record', async () => {
-  const records = store.scope({ solo: true })
   const field = `assigned."customer's"[0]`
   const booking = { id: 'b', [field]: 'a', updatedAt: '2000-01-01T00:00:00.000Z', status: 'booked' }
 
   await store.enforceRelationships(
     new Map([['bookings', [{ ...customer, field, onDelete: 'setNull', nullable: true }]]]),
   )
-  await records.create('customers', { id: 'a' })
-  await records.create('bookings', booking)
-  expect(await records.delete('customers', 'a')).toBe(true)
-  const stored = await records.get('bookings', 'b')
+  await solo.create('customers', { id: 'a' })
+  await solo.create('bookings', booking)
+  expect(await solo.delete('customers', 'a')).toBe(true)
+  const stored = await solo.get('bookings', 'b')
 
   expect(stored).toEqual({ ...booking, [field]: null, updatedAt: expect.any(String) })
   expect(stored?.updatedAt).not.toBe(booking.updatedAt)
 })
 
 test('restrict takes precedence when cascade also points to the same target', async () => {
-  const records = store.scope({ solo: true })
   const booking = { id: 'b', customerId: 'x', payerId: 'x' }
 
   await store.enforceRelationships(
     new Map([['bookings', [customer, { ...customer, field: 'payerId', onDelete: 'cascade' }]]]),
   )
-  await records.create('customers', { id: 'x' })
-  await records.create('bookings', booking)
-  await expect(records.delete('customers', 'x')).rejects.toMatchObject({ status: 409 })
-  expect(await records.get('bookings', 'b')).toEqual(booking)
+  await solo.create('customers', { id: 'x' })
+  await solo.create('bookings', booking)
+  await expect(solo.delete('customers', 'x')).rejects.toMatchObject({ status: 409 })
+  expect(await solo.get('bookings', 'b')).toEqual(booking)
 })
 
 test('one delete clears every matching nullable link together and cascades first', async () => {
-  const records = store.scope({ solo: true })
   const nullable: Relationship = { ...customer, onDelete: 'setNull', nullable: true }
 
   await store.enforceRelationships(
@@ -159,38 +153,35 @@ test('one delete clears every matching nullable link together and cascades first
     ]),
   )
 
-  for (const id of ['x', 'y']) await records.create('customers', { id })
-  await records.create('bookings', { id: 'a', customerId: 'x', alternateId: 'x', payerId: 'y' })
-  await records.create('bookings', { id: 'b', customerId: 'x', alternateId: 'y', payerId: 'y' })
-  await records.create('bookings', { id: 'c', customerId: 'x', alternateId: 'x', payerId: 'x' })
-  await records.delete('customers', 'x')
-  expect(await records.get('bookings', 'a')).toEqual({ id: 'a', customerId: null, alternateId: null, payerId: 'y' })
-  expect(await records.get('bookings', 'b')).toEqual({ id: 'b', customerId: null, alternateId: 'y', payerId: 'y' })
-  expect(await records.get('bookings', 'c')).toBeNull()
+  for (const id of ['x', 'y']) await solo.create('customers', { id })
+  await solo.create('bookings', { id: 'a', customerId: 'x', alternateId: 'x', payerId: 'y' })
+  await solo.create('bookings', { id: 'b', customerId: 'x', alternateId: 'y', payerId: 'y' })
+  await solo.create('bookings', { id: 'c', customerId: 'x', alternateId: 'x', payerId: 'x' })
+  await solo.delete('customers', 'x')
+  expect(await solo.get('bookings', 'a')).toEqual({ id: 'a', customerId: null, alternateId: null, payerId: 'y' })
+  expect(await solo.get('bookings', 'b')).toEqual({ id: 'b', customerId: null, alternateId: 'y', payerId: 'y' })
+  expect(await solo.get('bookings', 'c')).toBeNull()
 })
 
 test('invalid existing data rolls back the entire relationship change', async () => {
-  const records = store.scope({ solo: true })
-
   await store.enforceRelationships(new Map([['bookings', [customer]]]))
-  await records.create('customers', { id: 'a' })
-  await records.create('bookings', { id: 'b', customerId: 'a' })
-  await records.create('orders', { id: 'o', customerId: 'missing' })
+  await solo.create('customers', { id: 'a' })
+  await solo.create('bookings', { id: 'b', customerId: 'a' })
+  await solo.create('orders', { id: 'o', customerId: 'missing' })
   const changed = new Map<string, Relationship[]>([
     ['bookings', []],
     ['orders', [customer]],
   ])
 
   await expect(store.enforceRelationships(changed)).rejects.toMatchObject({ status: 409 })
-  await expect(records.delete('customers', 'a')).rejects.toMatchObject({ status: 409 })
-  await records.create('customers', { id: 'missing' })
+  await expect(solo.delete('customers', 'a')).rejects.toMatchObject({ status: 409 })
+  await solo.create('customers', { id: 'missing' })
   await store.enforceRelationships(changed)
-  expect(await records.delete('customers', 'a')).toBe(true)
-  await expect(records.delete('customers', 'missing')).rejects.toMatchObject({ status: 409 })
+  expect(await solo.delete('customers', 'a')).toBe(true)
+  await expect(solo.delete('customers', 'missing')).rejects.toMatchObject({ status: 409 })
 })
 
 test('nested setNull actions can reach a dependent through two collections', async () => {
-  const records = store.scope({ solo: true })
   const optional: Relationship = { ...customer, nullable: true, onDelete: 'setNull' }
 
   await store.enforceRelationships(
@@ -199,19 +190,17 @@ test('nested setNull actions can reach a dependent through two collections', asy
       ['bookings', [{ ...customer, onDelete: 'cascade' }]],
     ]),
   )
-  await records.create('customers', { id: 'a' })
-  await records.create('bookings', { id: 'b', customerId: 'a' })
-  await records.create('notes', { id: 'n', customerId: 'a', bookingId: 'b' })
-  expect(await records.delete('customers', 'a')).toBe(true)
-  expect(await records.get('notes', 'n')).toEqual({ id: 'n', customerId: null, bookingId: null })
+  await solo.create('customers', { id: 'a' })
+  await solo.create('bookings', { id: 'b', customerId: 'a' })
+  await solo.create('notes', { id: 'n', customerId: 'a', bookingId: 'b' })
+  expect(await solo.delete('customers', 'a')).toBe(true)
+  expect(await solo.get('notes', 'n')).toEqual({ id: 'n', customerId: null, bookingId: null })
 })
 
 test('invalid datastore rules cannot silently remove deletion protection', async () => {
-  const records = store.scope({ solo: true })
-
   await store.enforceRelationships(new Map([['bookings', [customer]]]))
-  await records.create('customers', { id: 'a' })
-  await records.create('bookings', { id: 'b', customerId: 'a' })
+  await solo.create('customers', { id: 'a' })
+  await solo.create('bookings', { id: 'b', customerId: 'a' })
 
   for (const rule of [
     { ...customer, onDelete: 'typo' },
@@ -224,14 +213,12 @@ test('invalid datastore rules cannot silently remove deletion protection', async
     )
   }
 
-  await expect(records.delete('customers', 'a')).rejects.toMatchObject({ status: 409 })
+  await expect(solo.delete('customers', 'a')).rejects.toMatchObject({ status: 409 })
 })
 
 test.each([true, false])(
   'restrict checks the initial graph before cascading (payments first: %j)',
   async (paymentsFirst) => {
-    const blue = store.scope({ tenantId: 'blue' })
-    const green = store.scope({ tenantId: 'green' })
     const salon: Relationship = { ...customer, target: 'salons', field: 'salonId', onDelete: 'cascade' }
     const booking = { ...customer, target: 'bookings', field: 'bookingId' }
     const rules: [string, Relationship[]][] = [

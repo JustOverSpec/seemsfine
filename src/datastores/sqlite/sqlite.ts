@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import type { Datastore } from '../contract.ts'
 import { ConnectionError } from '#errors'
 import { getConfig } from '#services'
-import { enforceUnique, prepareRecords, SqliteGenericOperations } from './records.ts'
+import { enforceUnique, prepareRecords, scopedOperations } from './records.ts'
 import { enforceRelationships } from './relationships.ts'
 
 /** Retain the underlying failure for server diagnostics. */
@@ -29,16 +29,11 @@ export class SqliteDatastore implements Datastore {
 
   /** Open a connection and verify the file before exposing it to callers. */
   constructor(path = getConfig().sqlitePath) {
-    let db: Database
+    let db: Database | undefined
 
     try {
       if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
       db = new Database(path, { create: true, strict: true })
-    } catch (cause) {
-      throw connectionError(cause)
-    }
-
-    try {
       db.run('PRAGMA busy_timeout = 5000')
       db.run('PRAGMA recursive_triggers = ON')
 
@@ -49,7 +44,7 @@ export class SqliteDatastore implements Datastore {
       }
       db.query('PRAGMA schema_version').get()
     } catch (cause) {
-      db.close()
+      db?.close()
       throw connectionError(cause)
     }
 
@@ -79,7 +74,7 @@ export class SqliteDatastore implements Datastore {
   readonly scope: Datastore['scope'] = (owner) => {
     this.#connection()
 
-    return new SqliteGenericOperations(() => this.#recordConnection(), owner)
+    return scopedOperations(() => this.#recordConnection(), owner)
   }
 
   /** Install the relationship rules for all registered source collections together. */

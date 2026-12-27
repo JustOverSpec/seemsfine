@@ -5,6 +5,8 @@ import { Collection, FineServer } from 'seemsfine'
 import { createSqliteDatastore } from 'seemsfine/datastores'
 import { Resource } from 'seemsfine/models'
 
+import { runScript } from '../run-script.ts'
+
 const locations = new Collection({ name: 'locations', schema: Resource, path: '/sites' })
 
 test('nested collections take the parent ID from the path and preserve the application model', () => {
@@ -117,12 +119,7 @@ test('startup rejects a cycle even when each collection is registered', async ()
 })
 
 test('Multi resolves references within the request tenant regardless of registration order', () => {
-  const result = Bun.spawnSync(
-    [
-      process.execPath,
-      '--no-env-file',
-      '-e',
-      `
+  const script = `
     import assert from 'node:assert/strict'
     import { z } from 'zod'
     import { Collection, FineServer } from 'seemsfine'
@@ -166,12 +163,9 @@ test('Multi resolves references within the request tenant regardless of registra
     } finally {
       await app.close()
     }
-  `,
-    ],
-    { env: { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_SQLITE_PATH: ':memory:' } },
-  )
+  `
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  runScript(script, { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_SQLITE_PATH: ':memory:' })
 })
 
 test('startup rejects a datastore that cannot enforce declared relationships', async () => {

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import { createSqliteDatastore, SqliteDatastore } from '#datastores'
 import { ConnectionError, InputValidationError } from '#errors'
+import { runScript } from '../run-script.ts'
 
 test('an in-memory connection responds to a ping and closes repeatedly', async () => {
   const store = createSqliteDatastore(':memory:')
@@ -115,17 +116,13 @@ test('opening waits for a short exclusive lock in another process', async () => 
 
 test('openDatastore uses the configured path', async () => {
   using file = databaseFile()
-  const result = Bun.spawnSync(
-    [
-      process.execPath,
-      '--no-env-file',
-      '-e',
-      "import { openDatastore } from 'seemsfine/datastores'; const store = await openDatastore(); await store.close()",
-    ],
-    { env: { FINE_SQLITE_PATH: file.path } },
-  )
+  const script = `
+    import { openDatastore } from 'seemsfine/datastores'
+    const store = await openDatastore()
+    await store.close()
+  `
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  runScript(script, { FINE_SQLITE_PATH: file.path })
   expect(await Bun.file(file.path).exists()).toBe(true)
 })
 
@@ -197,11 +194,8 @@ test('openDatastore rejects rather than throwing synchronously on connection fai
     const opening = openDatastore()
     await assert.rejects(opening, ConnectionError)
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SQLITE_PATH: import.meta.dir },
-  })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  runScript(script, { FINE_SQLITE_PATH: import.meta.dir })
 })
 
 test('the synchronous compatibility factory and constructor expose the same SQLite backend', async () => {

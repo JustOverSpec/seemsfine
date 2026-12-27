@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { ParentIds } from '#controllers'
 import type { DatastoreRecord, GenericOperations } from '#datastores'
 import type { Domain, RequestContext } from '#middleware'
+import type { Selection } from '#web'
 import type { Collection } from './collection.ts'
 import type { FineServer, RegistrationOptions } from './server.ts'
 import { OutputValidationError, RecordNotFoundError } from '#errors'
@@ -109,14 +110,11 @@ export class Inclusion<D extends Domain> {
   }
 
   /** Group links to the same collection so shared records need one lookup and one authorized representation. */
-  async expand(
-    app: FineServer<D>,
-    c: RequestContext<D>,
-    includes: ReadonlyMap<string, { field: string; target: Collection; fields?: ReadonlySet<string> }>,
-    outputs: Data[],
-    records: Data[],
-  ) {
-    if (!includes.size) return
+  async expand(app: FineServer<D>, c: RequestContext<D>, { fields, includes }: Selection<Collection>, outputs: Data[]) {
+    // Resolve links from the full validated output even if the fieldset omits their foreign keys.
+    const records = fields ? outputs.map((output) => selectFields(output, fields)) : outputs
+
+    if (!includes.size) return records
     // Hono route() copies routes, even at "/". A subrequest here cannot run the host's middleware.
     const route = matchedRoutes(c)[c.req.routeIndex]
 
@@ -160,5 +158,7 @@ export class Inclusion<D extends Domain> {
         }
       }
     }
+
+    return records
   }
 }

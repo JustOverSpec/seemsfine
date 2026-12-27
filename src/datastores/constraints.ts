@@ -34,8 +34,11 @@ export function validateUnique(constraints: readonly (string | UniqueConstraint)
 }
 
 /** Apply each resource's unique rules, including an empty list to remove obsolete constraints. */
-export async function ensureConstraints(datastore: Datastore, resources: ReadonlyMap<string, z.ZodObject>) {
-  for (const [name, model] of resources) {
+export async function ensureConstraints(
+  datastore: Datastore,
+  collections: ReadonlyMap<string, { schema: z.ZodObject }>,
+) {
+  for (const [name, { schema: model }] of collections) {
     const fields: (string | UniqueConstraint)[] = []
 
     for (const [field, schema] of Object.entries(model.shape)) {

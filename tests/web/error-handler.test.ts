@@ -13,7 +13,8 @@ import {
   QueryError,
   RecordNotFoundError,
   UniqueViolationError,
-} from '#seemsfine'
+} from '#server'
+import { runScript } from '../run-script.ts'
 
 test('missing routes identify the method and path without the query', async () => {
   const app = new FineServer()
@@ -228,16 +229,12 @@ test('client and server errors log diagnostics once without query strings or rou
     await app.request('/missing')
     console.log(JSON.stringify([bad.headers.get('x-request-id'), broken.headers.get('x-request-id')]))
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LIBRARY: 'pino' },
-  })
-  const logs = result.stdout
-    .toString()
+  const { stdout } = runScript(script, { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LIBRARY: 'pino' })
+  const logs = stdout
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
 
-  expect(result.exitCode).toBe(0)
   const [badId, brokenId] = logs.pop()
 
   expect(badId).toBe('known')

@@ -25,3 +25,15 @@ export interface Logger {
   /** Logs at fatal level. */
   fatal: LogMethod
 }
+
+/** Bind each level once so callers can destructure methods without losing the backend or request context. */
+export function loggerMethods(bind: (level: keyof Logger) => LogMethod): Logger {
+  return {
+    trace: bind('trace'),
+    debug: bind('debug'),
+    info: bind('info'),
+    warn: bind('warn'),
+    error: bind('error'),
+    fatal: bind('fatal'),
+  }
+}

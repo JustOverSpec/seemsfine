@@ -26,24 +26,24 @@ export async function createLogger(): Promise<Logger> {
 
       if (pretty) requirePeer('pino-pretty')
 
-      const { PinoLogger } = await import('./loggers/pino.ts')
+      const { createPinoLogger } = await import('./loggers/pino.ts')
       const formatter = pretty ? (await import('pino-pretty')).default : undefined
 
-      return new PinoLogger(instanceId, formatter)
+      return createPinoLogger(instanceId, formatter)
     }
     case 'logtape': {
       requirePeer('@logtape/logtape')
 
-      const { LogTapeLogger } = await import('./loggers/logtape.ts')
+      const { createLogTapeLogger } = await import('./loggers/logtape.ts')
 
-      return new LogTapeLogger(instanceId)
+      return createLogTapeLogger(instanceId)
     }
     case 'evlog': {
       requirePeer('evlog')
 
-      const { EvlogLogger } = await import('./loggers/evlog.ts')
+      const { createEvlogLogger } = await import('./loggers/evlog.ts')
 
-      return new EvlogLogger(instanceId)
+      return createEvlogLogger(instanceId)
     }
   }
 }

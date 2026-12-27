@@ -5,7 +5,7 @@ import type { DatastoreScope, GenericOperations } from '#datastores'
 import type { Domain, RequestContext } from '#middleware'
 import type { QueryInput } from '#models'
 import type { Collection, ResourceModel } from '#server'
-import { DatastoreRecord } from '#datastores'
+import { DatastoreRecord, isIdentifier } from '#datastores/contract'
 import { ConstraintViolationError, InputValidationError, OutputValidationError, RecordNotFoundError } from '#errors'
 import { getConfig } from '#services'
 import { listPage, resolveListQuery } from '#web'
@@ -44,7 +44,7 @@ export async function readIncluded<D extends Domain>(
 
 /** Treat invalid IDs as missing so datastore binding errors never reach callers. */
 function recordId(id: string | undefined) {
-  if (!id || !DatastoreRecord.safeParse({ id }).success) throw new RecordNotFoundError()
+  if (!isIdentifier(id)) throw new RecordNotFoundError()
 
   return id
 }
@@ -72,8 +72,7 @@ export class Controller<M extends ResourceModel = ResourceModel> {
     if (getConfig().deploymentMode === 'SOLO') return { solo: true }
     const tenantId = c.var.domain?.tenantId
 
-    if (typeof tenantId !== 'string' || !tenantId.trim() || tenantId.includes('\0') || !tenantId.isWellFormed())
-      throw new HTTPException(403)
+    if (!isIdentifier(tenantId)) throw new HTTPException(403)
 
     return { tenantId }
   }

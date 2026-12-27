@@ -26,6 +26,13 @@ export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   ) => Controller<M>
 }
 
+const managedFields = { id: true, createdAt: true, updatedAt: true } as const
+
+/** Keep collection names, inclusion aliases and parent parameters safe as literal URL segments. */
+function isName(value: unknown) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value)
+}
+
 /** Reuse stored values for shared fields. Only explicitly replaced validators parse output again. */
 function outputField(source: z.core.$ZodType | undefined, output: z.core.$ZodType): z.core.$ZodType {
   if (output === source) return z.unknown().optional()
@@ -85,15 +92,14 @@ export class Collection<M extends ResourceModel = ResourceModel> {
 
     /** A reference must point to the actual registered instance, even if another collection shares its name. */
     const resolve = async (field: string, reference: Reference, parent: boolean) => {
-      const target = reference instanceof Collection ? reference : reference?.collection
-      const policy = reference instanceof Collection ? undefined : reference?.onDelete
-      const onDelete = policy === undefined ? 'restrict' : policy
+      const options = reference instanceof Collection ? { collection: reference } : reference
+      const { collection: target, onDelete = 'restrict' } = options ?? {}
       const message = `Invalid relationship ${this.name}.${field}`
 
       if (!(target instanceof Collection)) throw new TypeError(`${message}: expected a collection`)
       if (collections.get(target.name) !== target) throw new TypeError(`${message}: unregistered target ${target.name}`)
       if (!parent && field === this.parentIdField) throw new TypeError(`${message}: already managed by the parent`)
-      if (!Object.hasOwn(this.schema.shape, field) || ['id', 'createdAt', 'updatedAt'].includes(field))
+      if (!Object.hasOwn(this.schema.shape, field) || Object.hasOwn(managedFields, field))
         throw new TypeError(`${message}: expected an application field`)
 
       const shape: z.ZodRawShape = this.schema.shape
@@ -120,12 +126,10 @@ export class Collection<M extends ResourceModel = ResourceModel> {
         throw new TypeError(`${message}: invalid onDelete policy`)
       if (onDelete === 'setNull' && (!declared || !(await z.safeParseAsync(declared, null)).success))
         throw new TypeError(`${message}: setNull requires a field that accepts null`)
-      const alias =
-        reference instanceof Collection || reference.as === undefined ? field.replace(/Id$/, '') : reference.as
+      const { as: alias = field.replace(/Id$/, '') } = options
 
       if (
-        typeof alias !== 'string' ||
-        !/^[a-zA-Z0-9_-]+$/.test(alias) ||
+        !isName(alias) ||
         Object.hasOwn(Object.prototype, alias) ||
         Object.hasOwn(shape, alias) ||
         Object.hasOwn(this.outputValidator.shape, alias) ||
@@ -152,7 +156,7 @@ export class Collection<M extends ResourceModel = ResourceModel> {
 
   /** Derive field validators from the shape. Whole-record refinements run after managed fields are available. */
   constructor(options: CollectionOptions<M>) {
-    if (typeof options.name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(options.name)) {
+    if (!isName(options.name)) {
       throw new TypeError('A collection name must contain only letters, digits, underscores and hyphens')
     }
     if (Object.hasOwn(options.schema.shape, 'tenantId')) throw new TypeError('A resource cannot declare tenantId')
@@ -189,9 +193,9 @@ export class Collection<M extends ResourceModel = ResourceModel> {
           : options.parentIdField
 
       if (
-        typeof field !== 'string' ||
-        !/^[a-zA-Z0-9_-]+$/.test(field) ||
-        ['id', 'createdAt', 'updatedAt', 'tenantId'].includes(field) ||
+        !isName(field) ||
+        field === 'tenantId' ||
+        Object.hasOwn(managedFields, field) ||
         Object.hasOwn(Object.prototype, field) ||
         this.parent.path.split('/').includes(`:${field}`)
       ) {
@@ -208,7 +212,7 @@ export class Collection<M extends ResourceModel = ResourceModel> {
 
     const shape: z.ZodRawShape = this.schema.shape
     const fields = z.strictObject(shape)
-    const managed: Record<string, true> = { id: true, createdAt: true, updatedAt: true }
+    const managed: Record<string, true> = { ...managedFields }
 
     if (this.parentIdField) managed[this.parentIdField] = true
     const writable = fields.omit(managed)

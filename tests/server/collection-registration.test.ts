@@ -5,6 +5,7 @@ import { Collection, ConnectionError, FineServer, UniqueViolationError } from 's
 
 import * as datastores from '#datastores'
 import { Order } from '../../examples/06-data-models.ts'
+import { runScript } from '../run-script.ts'
 
 const orders = new Collection({ name: 'orders', schema: Order })
 const allow = { authorize: () => true }
@@ -140,11 +141,8 @@ test('Multi requires a trusted tenant and isolates reads, writes and uniqueness 
       await app.close()
     }
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_SQLITE_PATH: ':memory:' },
-  })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  runScript(script, { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_SQLITE_PATH: ':memory:' })
 })
 
 test('the Order example exposes its registered collection through HTTP', async () => {

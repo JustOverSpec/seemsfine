@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { FineConfig } from '#config'
 import { ConfigurationError } from '#errors'
+import { runScript } from '../run-script.ts'
 
 test('deployment defaults to Solo', () => {
   expect(new FineConfig({}).deploymentMode).toBe('SOLO')
@@ -9,13 +10,10 @@ test('deployment defaults to Solo', () => {
 
 test('FineConfig reads the process environment when no argument is supplied', () => {
   const script = "import { FineConfig } from 'seemsfine'; console.log(new FineConfig().serverListenPort)"
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SERVER_LISTEN_PORT: '4100', FINE_SERVER_SILENT_STARTUP: 'false' },
-  })
+  const result = runScript(script, { FINE_SERVER_LISTEN_PORT: '4100', FINE_SERVER_SILENT_STARTUP: 'false' })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-  expect(result.stdout.toString().trim()).toBe('4100')
-  expect(result.stderr.toString()).toBe('')
+  expect(result.stdout.trim()).toBe('4100')
+  expect(result.stderr).toBe('')
 })
 
 test('the deployment domain defaults locally and normalizes configured hostnames', () => {
@@ -104,18 +102,14 @@ test('the shared config reports validated settings once across both exports, eve
     'void config.serverListenPort',
     'void serverConfig.deploymentMode',
   ].join('\n')
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: {
-      FINE_SERVER_SILENT_STARTUP: 'false',
-      FINE_DEPLOYMENT_MODE: '  ',
-      FINE_SERVER_LISTEN_PORT: ' 08081 ',
-      FINE_SERVER_LOG_LEVEL: 'silent',
-    },
+  const { stderr: table, stdout } = runScript(script, {
+    FINE_SERVER_SILENT_STARTUP: 'false',
+    FINE_DEPLOYMENT_MODE: '  ',
+    FINE_SERVER_LISTEN_PORT: ' 08081 ',
+    FINE_SERVER_LOG_LEVEL: 'silent',
   })
-  const table = result.stderr.toString()
 
-  expect(result.exitCode).toBe(0)
-  expect(result.stdout.toString()).toBe('')
+  expect(stdout).toBe('')
   expect(table.match(/Environment Variable\s+Value\s+Source/g)).toHaveLength(1)
   expect(table).toMatch(/FINE_SERVER_SILENT_STARTUP\s+false\s+environ/)
   expect(table).toMatch(/FINE_DEPLOYMENT_MODE\s+SOLO\s+default/)
@@ -130,28 +124,21 @@ test('startup is silent by default and parsing an explicit environment never pri
     new FineConfig({ FINE_SERVER_SILENT_STARTUP: 'false' })
     void getConfig().serverListenPort
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], { env: {} })
+  const result = runScript(script, {})
 
-  expect(result.exitCode).toBe(0)
-  expect(result.stdout.toString()).toBe('')
-  expect(result.stderr.toString()).toBe('')
+  expect(result.stdout).toBe('')
+  expect(result.stderr).toBe('')
 })
 
 test('the startup report wraps long IPv6 addresses within 80 columns', () => {
-  const result = Bun.spawnSync(
-    [
-      process.execPath,
-      '--no-env-file',
-      '-e',
-      "import { getConfig } from 'seemsfine/services'; void getConfig().serverListenIp",
-    ],
+  const { stderr: table } = runScript(
+    "import { getConfig } from 'seemsfine/services'; void getConfig().serverListenIp",
     {
-      env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SERVER_LISTEN_IP: '2001:0db8:1234:5678:90ab:cdef:1234:5678' },
+      FINE_SERVER_SILENT_STARTUP: 'false',
+      FINE_SERVER_LISTEN_IP: '2001:0db8:1234:5678:90ab:cdef:1234:5678',
     },
   )
-  const table = result.stderr.toString()
 
-  expect(result.exitCode).toBe(0)
   expect(table).toContain(
     `${'FINE_SERVER_LISTEN_IP'.padEnd(39)} 2001:0db8:1234:5678:90ab:cdef:12 environ\n${' '.repeat(40)}34:5678\n`,
   )
@@ -190,13 +177,14 @@ test('imports and key enumeration leave the environment untouched until a settin
     assert.ok(Object.isFrozen(config))
     assert.deepEqual(Object.keys(config), Object.keys(new FineConfig({})))
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_DEPLOYMENT_MODE: 'invalid', FINE_SQLITE_PATH: import.meta.dir, FINE_SERVER_SILENT_STARTUP: 'false' },
+  const result = runScript(script, {
+    FINE_DEPLOYMENT_MODE: 'invalid',
+    FINE_SQLITE_PATH: import.meta.dir,
+    FINE_SERVER_SILENT_STARTUP: 'false',
   })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-  expect(result.stderr.toString()).toBe('')
-  expect(result.stdout.toString()).toBe('')
+  expect(result.stderr).toBe('')
+  expect(result.stdout).toBe('')
 })
 
 test('the first read validates all settings, retries after failure and freezes one successful snapshot', () => {
@@ -217,10 +205,11 @@ test('the first read validates all settings, retries after failure and freezes o
     assert.equal(app.port, 4100)
     await app.close()
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SERVER_LISTEN_PORT: 'invalid', FINE_SERVER_SILENT_STARTUP: 'false', FINE_SQLITE_PATH: ':memory:' },
+  const result = runScript(script, {
+    FINE_SERVER_LISTEN_PORT: 'invalid',
+    FINE_SERVER_SILENT_STARTUP: 'false',
+    FINE_SQLITE_PATH: ':memory:',
   })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-  expect(result.stderr.toString().match(/Environment Variable\s+Value\s+Source/g)).toHaveLength(1)
+  expect(result.stderr.match(/Environment Variable\s+Value\s+Source/g)).toHaveLength(1)
 })

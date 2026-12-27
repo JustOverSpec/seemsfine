@@ -16,6 +16,7 @@
     "#controllers": "./src/controllers/index.ts",
     "#datastores": "./src/datastores/index.ts",
     "#datastores/constraints": "./src/datastores/constraints.ts",
+    "#datastores/contract": "./src/datastores/contract.ts",
     "#errors": "./src/errors/index.ts",
     "#logging": {
       "types": "./src/logging/index.d.ts",
@@ -23,7 +24,6 @@
     },
     "#middleware": "./src/middleware/index.ts",
     "#models": "./src/models/index.ts",
-    "#seemsfine": "./src/server/index.ts",
     "#server": "./src/server/index.ts",
     "#services": "./src/server/services.ts",
     "#web": "./src/web/index.ts"

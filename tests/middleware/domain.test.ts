@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test'
 
-import { FineServer } from '#seemsfine'
+import { FineServer } from '#server'
 
 test('Solo accepts any host without looking up a domain', async () => {
   const app = new FineServer({

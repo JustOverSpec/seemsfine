@@ -1,49 +1,31 @@
-import type { LogLevel, Sink } from '@logtape/logtape'
 import { getAnsiColorFormatter, getConsoleSink, getJsonLinesFormatter, withFilter } from '@logtape/logtape'
 
-import type { Logger, LogMethod } from '../logger.ts'
 import { getConfig } from '#services'
+import { loggerMethods } from '../logger.ts'
 
-export class LogTapeLogger implements Logger {
-  readonly #instanceId: string
-  readonly #pretty = getConfig().serverLogFormat === 'pretty'
-  readonly #sink: Sink
+/** Format records locally to avoid replacing the application's global LogTape configuration. */
+export function createLogTapeLogger(instanceId: string) {
+  const { serverLogFormat, serverLogLevel } = getConfig()
+  const pretty = serverLogFormat === 'pretty'
+  const threshold = serverLogLevel === 'warn' ? 'warning' : serverLogLevel
+  const output = getConsoleSink({
+    formatter: pretty ? getAnsiColorFormatter({ level: 'FULL' }) : getJsonLinesFormatter(),
+    levelMap: { trace: 'debug', debug: 'debug', info: 'info', warning: 'info', error: 'info', fatal: 'info' },
+  })
+  const sink = withFilter(output, threshold === 'silent' ? null : threshold)
 
-  readonly trace = this.#method('trace')
-  readonly debug = this.#method('debug')
-  readonly info = this.#method('info')
-  readonly warn = this.#method('warning')
-  readonly error = this.#method('error')
-  readonly fatal = this.#method('fatal')
+  return loggerMethods((level) => (fields, message: string = '') => {
+    // Keep the message literal even when it contains LogTape template markers.
+    const text = typeof fields === 'string' ? fields : message
+    const properties = typeof fields === 'string' ? { instanceId } : { ...fields, instanceId }
 
-  /** Format records locally to avoid replacing the application's global LogTape configuration. */
-  constructor(instanceId: string) {
-    this.#instanceId = instanceId
-    const level = getConfig().serverLogLevel
-    const threshold = level === 'warn' ? 'warning' : level
-    const output = getConsoleSink({
-      formatter: this.#pretty ? getAnsiColorFormatter({ level: 'FULL' }) : getJsonLinesFormatter(),
-      levelMap: { trace: 'debug', debug: 'debug', info: 'info', warning: 'info', error: 'info', fatal: 'info' },
+    sink({
+      category: ['seemsfine'],
+      level: level === 'warn' ? 'warning' : level,
+      timestamp: Date.now(),
+      rawMessage: text,
+      message: pretty ? [`${text} `, properties, ''] : [text],
+      properties,
     })
-
-    this.#sink = withFilter(output, threshold === 'silent' ? null : threshold)
-  }
-
-  /** Keep the message literal even when it contains LogTape template markers. */
-  #method(level: LogLevel): LogMethod {
-    return (fields: string | Record<string, unknown>, message: string = '') => {
-      const text = typeof fields === 'string' ? fields : message
-      const instanceId = this.#instanceId
-      const properties = typeof fields === 'string' ? { instanceId } : { ...fields, instanceId }
-
-      this.#sink({
-        category: ['seemsfine'],
-        level,
-        timestamp: Date.now(),
-        rawMessage: text,
-        message: this.#pretty ? [`${text} `, properties, ''] : [text],
-        properties,
-      })
-    }
-  }
+  })
 }

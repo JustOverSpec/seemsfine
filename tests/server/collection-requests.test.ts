@@ -1,14 +1,16 @@
 import { expect, onTestFinished, test } from 'bun:test'
 import { z } from 'zod'
 
-import type { CollectionAction, RegistrationOptions } from '#server'
+import type { CollectionAction, RegistrationOptions, ResourceModel } from '#server'
 import { SqliteDatastore } from '#datastores'
 import { JsonApiErrorResponse, JsonApiListResponse, JsonApiResponse } from '#models'
 import { Collection, FineServer } from '#server'
 import { Order } from '../../examples/06-data-models.ts'
 
-/** Open a fresh orders collection with the supplied HTTP policy. */
-async function serve(options?: RegistrationOptions) {
+const allow = { authorize: () => true }
+
+/** Isolate each orders test in memory and let policy tests replace the permissive fixture. */
+async function serve(options: RegistrationOptions = allow, schema: ResourceModel = Order) {
   const datastore = new SqliteDatastore(':memory:')
   const app = new FineServer({ datastore })
 
@@ -16,7 +18,7 @@ async function serve(options?: RegistrationOptions) {
     await app.close()
     await datastore.close()
   })
-  app.register(new Collection({ name: 'orders', schema: Order }), options)
+  app.register(new Collection({ name: 'orders', schema }), options)
   await app.open()
 
   return app
@@ -146,7 +148,7 @@ test('list links preserve typed filters, descending sort and page size across re
 })
 
 test('numeric comparisons combine both bounds and preserve filtered totals across pages', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
 
   for (const total of [2, 5, 10, 20]) {
     await createOrder(app, { ...order, total, reference: String(total) })
@@ -165,7 +167,7 @@ test('numeric comparisons combine both bounds and preserve filtered totals acros
 })
 
 test('equality comparisons exclude missing and null values and reject duplicate equality', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
 
   await createOrder(app)
   await createOrder(app, { ...order, reference: 'B', description: null })
@@ -189,16 +191,12 @@ test('equality comparisons exclude missing and null values and reject duplicate 
 })
 
 test('datetime comparisons use instants and preserve fractional precision across offsets', async () => {
-  const app = new FineServer()
   const schema = Order.extend({
     startsAt: z
       .union([z.iso.datetime({ offset: true, local: true }), z.iso.datetime({ offset: true, precision: -1 })])
       .nullish(),
   })
-
-  onTestFinished(() => app.close())
-  app.register(new Collection({ name: 'orders', schema }), { authorize: () => true })
-  await app.open()
+  const app = await serve(allow, schema)
 
   for (const [reference, startsAt] of [
     ['before', '2029-12-31T23:59:59.99999999Z'],
@@ -231,12 +229,9 @@ test('datetime comparisons use instants and preserve fractional precision across
 })
 
 test('date and wall-clock comparisons support nullable fields and prohibit ordering ordinary strings and booleans', async () => {
-  const app = new FineServer()
   const schema = Order.extend({ day: z.iso.date(), starts: z.iso.time().nullish(), open: z.boolean() })
+  const app = await serve(allow, schema)
 
-  onTestFinished(() => app.close())
-  app.register(new Collection({ name: 'orders', schema }), { authorize: () => true })
-  await app.open()
   await createOrder(app, { ...order, reference: 'A', day: '2024-02-28', starts: '12:00', open: false })
   await createOrder(app, { ...order, reference: 'B', day: '2024-02-29', starts: '12:00:00.0001', open: true })
   await createOrder(app, { ...order, reference: 'C', day: '2024-03-01', starts: '12:00:00.0002', open: true })
@@ -270,7 +265,7 @@ test('date and wall-clock comparisons support nullable fields and prohibit order
 })
 
 test('page links preserve repeated application parameters and lead back from pages past the end', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
   const path = '/orders?tag=a&tag=b%26c&page[number]=3'
   const empty = JsonApiListResponse.parse(await (await app.request(path)).json())
 
@@ -291,7 +286,7 @@ test('page links preserve repeated application parameters and lead back from pag
 })
 
 test('query validation identifies the original parameter without exposing its value', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
 
   for (const [query, title, detail] of [
     ['page[number]=NaN', 'invalid page', 'page[number]'],
@@ -308,7 +303,7 @@ test('query validation identifies the original parameter without exposing its va
 })
 
 test('list validates reserved query parameters and page boundaries', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
 
   for (const query of [
     'page[number]=0',
@@ -336,7 +331,7 @@ test('list validates reserved query parameters and page boundaries', async () =>
 })
 
 test('bad JSON, invalid fields and conflicts leave the original order unchanged', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
   const created = await createOrder(app)
 
   for (const [method, path] of [
@@ -370,7 +365,7 @@ test('bad JSON, invalid fields and conflicts leave the original order unchanged'
 })
 
 test('IDs that cannot exist in the datastore are treated as missing', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
 
   for (const id of ['%20', 'order%00id']) {
     for (const method of ['GET', 'PATCH', 'DELETE']) {
@@ -387,20 +382,11 @@ test.each([
 ])(
   'PATCH evaluates refinements against the stored limit of $stored',
   async ({ model, sent, stored, patch, status }) => {
-    const app = new FineServer({ datastore: new SqliteDatastore(':memory:') })
     const schema = Order.extend({
       limit: model,
       nested: z.object({ code: z.string().transform(Number) }).optional(),
     }).refine(async (value) => value.quantity <= value.limit)
-
-    app.register(new Collection({ name: 'orders', schema }), { authorize: () => true })
-    await app.open()
-    const datastore = app.datastore
-
-    onTestFinished(async () => {
-      await app.close()
-      await datastore.close()
-    })
+    const app = await serve(allow, schema)
     const nested = typeof sent === 'string' ? { code: '9' } : undefined
     const created = await app.request('/orders', {
       method: 'POST',
@@ -424,7 +410,7 @@ test.each([
 )
 
 test('a single GET fieldset keeps the ID and applies only to that request', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
   const created = await createOrder(app)
   const path = `/orders/${created.id}`
 
@@ -436,7 +422,7 @@ test('a single GET fieldset keeps the ID and applies only to that request', asyn
 })
 
 test('list fieldsets preserve filtering, sorting, totals and the selection across pages', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
   const first = await createOrder(app)
   const second = await createOrder(app, { ...order, reference: 'B123', total: 10 })
 
@@ -485,7 +471,7 @@ test('fieldsets select validated output and reject hidden and unknown fields ali
 })
 
 test('GET rejects repeated and malformed fieldsets before looking up an item or listing records', async () => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
 
   for (const path of ['/orders', '/orders/missing']) {
     for (const query of [
@@ -504,7 +490,7 @@ test.each([
   [Number('1750000000000000000'), Number('1750000000000000300'), Number('1750000000000000500')],
   [0.099, 0.1, 0.101],
 ])('numeric comparisons agree at the middle of %p, %p and %p', async (below, bound, above) => {
-  const app = await serve({ authorize: () => true })
+  const app = await serve()
 
   for (const total of [below, bound, above]) {
     await createOrder(app, { ...order, total, reference: String(total) })

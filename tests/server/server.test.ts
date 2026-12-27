@@ -4,6 +4,7 @@ import { Hono } from 'hono'
 import { requestContext } from '#middleware'
 import { FineServer } from '#server'
 import { getLogger } from '#services'
+import { runScript } from '../run-script.ts'
 
 test('the Hello World example serves plain text at GET /', async () => {
   const { default: app } = await import('../../examples/01-hello-world.ts')
@@ -27,12 +28,9 @@ test('FineServer assigns distinct request IDs even when logging is silent', () =
       console.log(response.headers.get('x-request-id'))
     }
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LEVEL: 'silent' },
-  })
-  const ids = result.stdout.toString().trim().split('\n')
+  const result = runScript(script, { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LEVEL: 'silent' })
+  const ids = result.stdout.trim().split('\n')
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
   expect(new Set(ids).size).toBe(3)
 
   for (const id of ids) expect(id).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/)
@@ -62,13 +60,9 @@ test.each(['logtape', 'pino', 'evlog'])(
       app.logger.info('outside')
       console.log(await response.text())
     `
-    const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-      env: { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LIBRARY: library },
-    })
+    const result = runScript(script, { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_LOG_LIBRARY: library })
 
-    expect(result.exitCode, result.stderr.toString()).toBe(0)
     const lines = result.stdout
-      .toString()
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line))

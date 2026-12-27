@@ -11,7 +11,7 @@ import type { Collection } from './collection.ts'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
 import { ensureConstraints } from '#datastores/constraints'
-import { ConfigurationError } from '#errors'
+import { ConfigurationError, OutputValidationError } from '#errors'
 import { domain, requestContext } from '#middleware'
 import { getConfig, getDatastore, getLogger } from '#services'
 import {
@@ -19,11 +19,9 @@ import {
   handleNotFound,
   listResponse,
   parseJson,
-  readFieldset,
-  readIncludes,
   readListQuery,
+  readSelection,
   resourceResponse,
-  selectFields,
   serviceUnavailable,
 } from '#web'
 import { claimServer, releaseServer } from './active-server.ts'
@@ -142,29 +140,24 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       const url = new URL(c.req.url)
 
       const query = readListQuery(url.searchParams, collection.comparableFields)
-      const fields = readFieldset(url.searchParams, collection.outputValidator)
-      const includes = readIncludes(url.searchParams, collection.inclusions)
+      const selection = readSelection(url.searchParams, collection)
       const result = await controller.list(c, query, parentIds(c))
 
       const outputs = await Promise.all(result.records.map((record) => Controller.output(collection, record)))
-      const records = outputs.map((output) => selectFields(output, fields))
-
-      await this.#inclusion.expand(this, c, includes, outputs, records)
+      const records = await this.#inclusion.expand(this, c, selection, outputs)
 
       return c.json(listResponse(url, query.page, { records, total: result.total }))
     })
 
     this.get(item, async (c) => {
       await authorized(c, 'read')
-      const query = new URL(c.req.url).searchParams
-      const fields = readFieldset(query, collection.outputValidator)
-      const includes = readIncludes(query, collection.inclusions)
+      const selection = readSelection(new URL(c.req.url).searchParams, collection)
       const data = await this.#inclusion.get(c, collection, c.req.param('id'), parentIds(c))
 
       const output = await Controller.output(collection, data)
-      const record = selectFields(output, fields)
+      const [record] = await this.#inclusion.expand(this, c, selection, [output])
 
-      await this.#inclusion.expand(this, c, includes, [output], [record])
+      if (!record) throw new OutputValidationError()
 
       return c.json(resourceResponse(record))
     })
@@ -279,15 +272,12 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
 
     try {
       const relationships = await this.#relationships()
-      const resources = new Map<string, z.ZodObject>()
 
       if (!datastore.enforceRelationships && Array.from(relationships.values()).some((rules) => rules.length)) {
         throw new TypeError('The datastore cannot enforce relationships')
       }
 
-      for (const [name, collection] of this.#collections) resources.set(name, collection.schema)
-
-      await ensureConstraints(datastore, resources)
+      await ensureConstraints(datastore, this.#collections)
       if (relationships.size) await datastore.enforceRelationships?.(relationships)
     } catch (error) {
       if (!this.#supplied) await datastore.close()

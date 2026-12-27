@@ -87,22 +87,21 @@ function deleteTriggers(source: string, prefix: string, rules: readonly Relation
 /** Each managed collection owns its outgoing rules, including the triggers that run on its targets. */
 function definitions(source: string, input: readonly Relationship[]) {
   const prefix = `fine_links_${encodeName(identifier(source))}_`
-  const validated = Relationship.array().safeParse(input)
+  const { success, data: rules } = Relationship.array().safeParse(input)
 
   if (
-    !validated.success ||
-    new Set(validated.data.map((rule) => rule.field)).size !== validated.data.length ||
-    validated.data.filter((rule) => rule.parent).length > 1
+    !success ||
+    new Set(rules.map((rule) => rule.field)).size !== rules.length ||
+    rules.filter((rule) => rule.parent).length > 1
   ) {
     throw new TypeError(`Invalid relationships for ${source}`)
   }
-  const rules = validated.data
   const checks = rules.map(invalidTarget).join(' OR ')
   const triggers = new Set(deleteTriggers(source, prefix, rules))
+  const parent = rules.find((rule) => rule.parent)
 
-  for (const { field, parent } of rules) {
-    if (!parent) continue
-    const path = sqlText(fieldPath(field))
+  if (parent) {
+    const path = sqlText(fieldPath(parent.field))
 
     triggers.add(`CREATE TRIGGER ${prefix}parent BEFORE UPDATE ON fine_records
       WHEN NEW.collection = ${sqlText(source)} AND OLD.document -> ${path} IS NOT NEW.document -> ${path}

@@ -7,6 +7,11 @@ export type { ListFilter, ListSort } from '#models'
 
 export type DatastoreScope = { solo: true; tenantId?: never } | { tenantId: string; solo?: never }
 
+/** Require nonblank identifiers that round-trip through text bindings without changing ownership or identity. */
+export function isIdentifier(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim() && !value.includes('\0') && value.isWellFormed()
+}
+
 /**
  * Zod object parsing strips literal __proto__ keys. Walk values without assigning keys so those fields
  * are validated too. Track only ancestors, since a shared child can be encoded in multiple places.
@@ -37,7 +42,7 @@ export const DatastoreRecord = z.custom<{ id: string; [field: string]: z.infer<z
   const field = Object.getOwnPropertyDescriptor(record, 'id')
   const id: unknown = field?.enumerable && field.value
 
-  return typeof id === 'string' && !!id.trim() && !id.includes('\0') && id.isWellFormed() && isJson(record, new Set())
+  return isIdentifier(id) && isJson(record, new Set())
 })
 
 export type DatastoreRecord = z.infer<typeof DatastoreRecord>

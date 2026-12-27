@@ -5,7 +5,7 @@ import { requestId } from 'hono/request-id'
 import type { Datastore } from '#datastores'
 import type { Logger } from '../logging/logger.ts'
 import type { Domain } from './domain.ts'
-import { HttpLogger } from '../logging/http-logger.ts'
+import { createHttpLogger } from '../logging/http-logger.ts'
 
 export type RequestVariables = RequestIdVariables & {
   logger: Logger
@@ -38,7 +38,7 @@ export function requestContext(logger: Logger): MiddlewareHandler<{ Variables: R
       const start = performance.now()
 
       c.set('elapsedMs', () => performance.now() - start)
-      c.set('logger', new HttpLogger(logger, { requestId: id, method: c.req.method, path: c.req.path }))
+      c.set('logger', createHttpLogger(logger, { requestId: id, method: c.req.method, path: c.req.path }))
 
       initialized.add(c)
 

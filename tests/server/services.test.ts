@@ -3,27 +3,20 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { runScript } from '../run-script.ts'
+
 /** Start a fresh application so each setting takes effect before the logger is created. */
 function runLogger(script: string, env: Record<string, string> = {}) {
-  const result = Bun.spawnSync(
-    [
-      process.execPath,
-      '--no-env-file',
-      '-e',
-      `import { getLogger } from 'seemsfine/services'; const logger = await getLogger(); ${script}`,
-    ],
-    {
-      env: { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
-    },
+  const result = runScript(
+    `import { getLogger } from 'seemsfine/services'; const logger = await getLogger(); ${script}`,
+    { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
   )
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-
   // Evlog sends warnings and higher severities to stderr.
-  if (env.FINE_SERVER_LOG_LIBRARY === 'evlog') return (result.stdout.toString() + result.stderr.toString()).trim()
-  expect(result.stderr.toString()).toBe('')
+  if (env.FINE_SERVER_LOG_LIBRARY === 'evlog') return (result.stdout + result.stderr).trim()
+  expect(result.stderr).toBe('')
 
-  return result.stdout.toString().trim()
+  return result.stdout.trim()
 }
 
 test('Pino emits JSON at info and shares one instance ID across messages', () => {
@@ -179,11 +172,8 @@ test('standalone callers share one logger without opening a datastore', () => {
     assert.equal(first, second)
     assert.equal(first, await getLogger())
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SQLITE_PATH: import.meta.dir },
-  })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
+  runScript(script, { FINE_SQLITE_PATH: import.meta.dir })
 })
 
 test('startup reports only the applied configuration when Multi has no domain resolver', () => {
@@ -192,13 +182,10 @@ test('startup reports only the applied configuration when Multi has no domain re
     import { ConfigurationError, FineServer } from 'seemsfine'
     await assert.rejects(new FineServer().open(), ConfigurationError)
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_DEPLOYMENT_MODE: 'MULTI' },
-  })
+  const result = runScript(script, { FINE_SERVER_SILENT_STARTUP: 'false', FINE_DEPLOYMENT_MODE: 'MULTI' })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-  expect(result.stdout.toString()).toBe('')
-  expect(result.stderr.toString().trim()).toEndWith('🛠️  configuration applied')
+  expect(result.stdout).toBe('')
+  expect(result.stderr.trim()).toEndWith('🛠️  configuration applied')
 })
 
 test('startup reports logging once and no datastore success when the connection fails', () => {
@@ -210,13 +197,10 @@ test('startup reports logging once and no datastore success when the connection 
     await Promise.all([getLogger(), assert.rejects(app.open(), ConnectionError)])
     await assert.rejects(app.open(), ConnectionError)
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SQLITE_PATH: import.meta.dir },
-  })
+  const result = runScript(script, { FINE_SERVER_SILENT_STARTUP: 'false', FINE_SQLITE_PATH: import.meta.dir })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-  expect(result.stdout.toString()).toBe('')
-  expect(result.stderr.toString().trim()).toEndWith('🛠️  configuration applied\n📝 logging configured')
+  expect(result.stdout).toBe('')
+  expect(result.stderr.trim()).toEndWith('🛠️  configuration applied\n📝 logging configured')
 })
 
 test('services share the lazy application config and logger with the original exports', () => {
@@ -233,13 +217,10 @@ test('services share the lazy application config and logger with the original ex
     assert.equal(settings.serverListenPort, 4100)
     assert.equal(await getLogger(), await originalLogger())
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SERVER_LISTEN_PORT: 'invalid' },
-  })
+  const result = runScript(script, { FINE_SERVER_LISTEN_PORT: 'invalid' })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-  expect(result.stderr.toString()).toBe('')
-  expect(result.stdout.toString()).toBe('')
+  expect(result.stderr).toBe('')
+  expect(result.stdout).toBe('')
 })
 
 test('getDatastore follows the server lifetime and startup is silent by default', () => {
@@ -262,13 +243,10 @@ test('getDatastore follows the server lifetime and startup is silent by default'
     assert.notEqual(getDatastore(), original)
     await app.close()
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SQLITE_PATH: ':memory:' },
-  })
+  const result = runScript(script, { FINE_SQLITE_PATH: ':memory:' })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-  expect(result.stderr.toString()).toBe('')
-  expect(result.stdout.toString()).toBe('')
+  expect(result.stderr).toBe('')
+  expect(result.stdout).toBe('')
 })
 
 test('verbose startup reports shared services once and each successful datastore opening', () => {
@@ -280,13 +258,14 @@ test('verbose startup reports shared services once and each successful datastore
     await app.open()
     await app.close()
   `
-  const result = Bun.spawnSync([process.execPath, '--no-env-file', '-e', script], {
-    env: { FINE_SQLITE_PATH: ':memory:', FINE_SERVER_SILENT_STARTUP: 'false', FINE_SERVER_LOG_LEVEL: 'silent' },
+  const result = runScript(script, {
+    FINE_SQLITE_PATH: ':memory:',
+    FINE_SERVER_SILENT_STARTUP: 'false',
+    FINE_SERVER_LOG_LEVEL: 'silent',
   })
 
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-  expect(result.stdout.toString()).toBe('')
-  expect(result.stderr.toString().trim()).toEndWith(
+  expect(result.stdout).toBe('')
+  expect(result.stderr.trim()).toEndWith(
     '🛠️  configuration applied\n📝 logging configured\n🏢 datastore ready\n🏢 datastore ready',
   )
 })

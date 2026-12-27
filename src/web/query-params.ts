@@ -73,53 +73,29 @@ export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<st
 
 /** Reads a filter's text as its field's type, or returns undefined if it is not a value of that type. */
 function filterValue(type: FieldType, text: string) {
-  if (type === 'string' || isTemporal(type)) return text
-  if (type === 'boolean') return text === 'true' || (text === 'false' ? false : undefined)
-
-  // A number too large to hold becomes infinite.
-  return jsonNumber.test(text) && Number.isFinite(Number(text)) ? Number(text) : undefined
+  // ListFilter's number schema also rejects overflow to infinity.
+  if (type === 'number') return jsonNumber.test(text) ? Number(text) : undefined
+  if (type !== 'boolean') return text
+  if (text === 'true') return true
+  if (text === 'false') return false
 }
 
-/** Parse one level of named relationships before the controller reads any primary records. */
-export function readIncludes<T extends { target: { outputValidator: z.ZodObject } }>(
-  query: URLSearchParams,
-  available: ReadonlyMap<string, T>,
-) {
-  const names = query.getAll('include')
-
-  if (names.length > 1) throw new InputValidationError(422, 'repeated query parameter', 'include')
-
-  const requested = new Map<string, T & { fields?: Set<string> }>()
-
-  for (const name of names[0] ? names[0].split(',') : []) {
-    const link = available.get(name)
-
-    if (!link) throw new InputValidationError(422, 'unknown relationship', 'include')
-    requested.set(name, { ...link })
-  }
-
-  for (const name of query.keys()) {
-    if (name.startsWith('include[')) throw new InputValidationError(422, 'unsupported query parameter', name)
-    if (!name.startsWith('fields[')) continue
-    const alias = /^fields\[(.+)\]$/.exec(name)?.[1] ?? ''
-    const link = requested.get(alias)
-
-    if (!link) throw new InputValidationError(422, 'unsupported query parameter', name)
-    link.fields = readFieldset(query, link.target.outputValidator, name)
-  }
-
-  return requested
-}
-
-/** An absent fieldset keeps the full response. An empty one keeps only the ID. */
-export function readFieldset(query: URLSearchParams, output: z.ZodObject, name = 'fields') {
+/** A comma-separated selector can be absent or explicitly empty, but never repeated. */
+function readNames(query: URLSearchParams, name: string) {
   const values = query.getAll(name)
   const text = values[0]
 
   if (values.length > 1) throw new InputValidationError(422, 'repeated query parameter', name)
   if (text === undefined) return undefined
 
-  const fields = new Set(text ? text.split(',') : [])
+  return new Set(text ? text.split(',') : [])
+}
+
+/** An absent fieldset keeps the full response. An empty one keeps only the ID. */
+function readFieldset(query: URLSearchParams, output: z.ZodObject, name: string) {
+  const fields = readNames(query, name)
+
+  if (!fields) return undefined
 
   for (const field of fields) {
     if (!field || !Object.hasOwn(output.shape, field)) throw new InputValidationError(422, 'invalid fieldset', name)
@@ -127,6 +103,39 @@ export function readFieldset(query: URLSearchParams, output: z.ZodObject, name =
   if (Object.hasOwn(output.shape, 'id')) fields.add('id')
 
   return fields
+}
+
+export type Selection<T> = {
+  fields?: Set<string>
+  includes: Map<string, { field: string; target: T; fields?: Set<string> }>
+}
+
+/** Validate the primary fields and one level of relationships before either GET route reads any records. */
+export function readSelection<T extends { outputValidator: z.ZodObject }>(
+  query: URLSearchParams,
+  collection: { outputValidator: z.ZodObject; inclusions: ReadonlyMap<string, { field: string; target: T }> },
+): Selection<T> {
+  const fields = readFieldset(query, collection.outputValidator, 'fields')
+  const includes: Selection<T>['includes'] = new Map()
+
+  for (const name of readNames(query, 'include') ?? []) {
+    const link = collection.inclusions.get(name)
+
+    if (!link) throw new InputValidationError(422, 'unknown relationship', 'include')
+    includes.set(name, { ...link })
+  }
+
+  for (const name of query.keys()) {
+    if (name.startsWith('include[')) throw new InputValidationError(422, 'unsupported query parameter', name)
+    if (!name.startsWith('fields[')) continue
+    const alias = /^fields\[(.+)\]$/.exec(name)?.[1] ?? ''
+    const link = includes.get(alias)
+
+    if (!link) throw new InputValidationError(422, 'unsupported query parameter', name)
+    link.fields = readFieldset(query, link.target.outputValidator, name)
+  }
+
+  return { fields, includes }
 }
 
 /** Infer temporal formats before validating comparison operators and applying pagination defaults. */
