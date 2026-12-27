@@ -15,11 +15,45 @@ These are the conventions specific to SeemsFine. See [Contributing to SeemsFine]
 
 Public visibility alone does not warrant the `Fine` prefix.
 
+### Function and method names
+
+Choose names that make the purpose of a function clear at the call site. A reader should usually understand what it does without opening its implementation.
+
+- Use verbs that describe the action being performed.
+- Include enough detail to distinguish related operations.
+- Omit information already obvious from the surrounding context.
+- Use comments to explain why an operation is necessary or what guarantee it provides. Avoid relying on comments to compensate for unclear names.
+
+| Avoid | Prefer |
+| --- | --- |
+| `scope()` | `resolveTenantScope()` |
+| `operations()` | `getScopedOperations()` |
+| `output()` | `validateOutput()` |
+| `fields()` | `selectSchemaFields()` |
+| `parse()` | `validateAndPrepareRecord()` |
+| `createRecord()` | `create()` |
+| `updateRecord()` | `update()` |
+
+Use the shortest name that clearly communicates intent.
+
 ## Architecture for new work
 
 Use this terminology and layout as features need them. The names below describe the intended design. Leave existing files and APIs in place unless the agreed change includes moving or replacing them.
 
 Prefer native Hono and Zod APIs. Keep application code readable and add abstractions only when they solve a concrete problem.
+
+### Classes and responsibilities
+
+Give each class a clear, coherent responsibility. When a class combines distinct concerns, consider separating them so each can be understood independently.
+
+For example, `BaseController` implements CRUD operations and `ResourceController` supplies tenant and parent scoping rules.
+
+- Keep related behaviour together.
+- Make the sequence of operations easy to follow by reading the calling method.
+- Prefer inheritance when a specialised class naturally extends the behaviour of a more general class.
+- Avoid introducing classes or abstractions solely to reduce file length.
+
+Judge simplicity by how easily someone can understand and maintain the code. A longer implementation can be simpler if its responsibilities are clearly separated.
 
 ### Models and records
 
