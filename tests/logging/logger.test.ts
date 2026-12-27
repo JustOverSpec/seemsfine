@@ -9,7 +9,7 @@ function runLogger(script: string, env: Record<string, string> = {}) {
     { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
   )
 
-  // Evlog sends warnings and higher severities to stderr.
+  // Combine both streams for Evlog because it sends warnings and higher severities to stderr.
   if (env.FINE_SERVER_LOG_LIBRARY === 'evlog') return (result.stdout + result.stderr).trim()
   expect(result.stderr).toBe('')
 

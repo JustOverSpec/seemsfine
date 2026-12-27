@@ -23,7 +23,7 @@ afterEach(async () => {
   await app.close()
 })
 
-/** Return a record created through the public route. */
+/** Create records through the public route so nested paths use the IDs the server actually assigned. */
 async function create(path: string, name: string) {
   const response = await app.request(path, { method: 'POST', body: JSON.stringify({ name }) })
 

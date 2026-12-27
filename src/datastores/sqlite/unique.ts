@@ -39,7 +39,7 @@ export function enforceUnique(db: Database, collection: string, constraints: rea
     wanted.set(prefix + encodeName(detail) + suffix, definition)
   }
 
-  /** Read only indexes owned by this collection. Recheck under the write lock after a change. */
+  /** Read this collection’s indexes again under the write lock so updates use the latest definitions. */
   function getCurrentIndexes() {
     const indexes = query(() =>
       db

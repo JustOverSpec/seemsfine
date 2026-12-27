@@ -14,7 +14,8 @@ export const Order = NamedResource.extend({
 
 export type Order = z.infer<typeof Order>
 
-// Run with bun examples/06-data-models.ts to see the parsed record. Uniqueness is only metadata here.
+// Run bun examples/06-data-models.ts to see the trimmed reference and default quantity.
+// Only the datastore can enforce uniqueness because parsing one order cannot detect other orders.
 if (import.meta.main) {
   const order: Order = Order.parse({
     id: '123e4567-e89b-12d3-a456-426614174000',

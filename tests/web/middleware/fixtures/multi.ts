@@ -49,7 +49,7 @@ const response = await app.request('https://BLUE.test.example:3000/record/?domai
 assert.equal(response.headers.get('tenant-name'), 'Blue')
 assert.deepEqual(await response.json(), blue)
 
-/** Unserved domains must not reach application middleware or expose the query string. */
+/** Send a private query to verify that unserved hosts bypass application middleware and omit it from errors. */
 async function assertUnserved(hostname: string) {
   const result = await app.request(`https://${hostname}/record?private=value`)
 
@@ -112,7 +112,7 @@ for (const [error, status] of [
       getScopedOperations(owner) {
         return {
           ...datastore.getScopedOperations(owner),
-          /** Simulate an unavailable tenant registry. */
+          /** Throw a private error to check the HTTP status and ensure the response hides its details. */
           async list() {
             throw error
           },

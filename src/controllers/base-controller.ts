@@ -36,19 +36,19 @@ export abstract class BaseController<M extends ResourceModel> {
   /** Share only collection settings so concurrent requests cannot inherit each other’s state. */
   constructor(readonly collection: Collection<M>) {}
 
-  /** Limit every operation to the tenant identified by this request. */
+  /** Bind operations to the request’s owner so a shared controller cannot cross ownership boundaries. */
   protected abstract getScopedOperations(c: RequestContext): DatastoreOperations
 
-  /** Verify the hierarchy before using the immediate parent to constrain a read or write. */
+  /** Verify every ancestor so a valid parent ID cannot authorize a request under the wrong path. */
   protected abstract resolveAndVerifyParent(
     operations: DatastoreOperations,
     parents: ParentIds,
   ): Promise<Parent | undefined>
 
-  /** Reject records found by ID under a different parent. */
+  /** Check parent membership because an owner-scoped ID lookup can also find another parent’s children. */
   protected abstract assertRecordBelongsToParent(record: DatastoreRecord, parent?: Parent): void
 
-  /** Restrict the query to the parent before the datastore counts records. */
+  /** Apply the parent filter before counting so pagination cannot reveal children of other parents. */
   protected abstract applyParentFilter(query: QueryParams, parent?: Parent): QueryParams
 
   /** Validate output so custom operations cannot expose fields the collection hides. */
@@ -134,7 +134,7 @@ export abstract class BaseController<M extends ResourceModel> {
     if (!deleted) throw new RecordNotFoundError()
   }
 
-  /** Keep the full stored snapshot for updates and verify membership before returning it. */
+  /** Check parent membership and keep the full snapshot so updates can detect even changes to legacy fields. */
   async #getStoredRecord(operations: DatastoreOperations, id: string, parent?: Parent) {
     const record = await operations.get(this.collection.name, requireRecordId(id))
 

@@ -3,7 +3,7 @@ import { initLogger, log } from 'evlog'
 import type { LogFields, LoggerBackend, LogLevel } from '../logger.ts'
 import { config } from '#services'
 
-/** Send structured events through evlog’s process-wide logger. */
+/** Forward events to evlog’s process-wide logger so they share its output format and sampling rules. */
 export default class EvlogBackend implements LoggerBackend {
   /** Evlog configuration is process-wide, so initialize it only for the selected backend. */
   constructor() {

@@ -23,13 +23,13 @@ test('a closed connection rejects a ping with a connection error', async () => {
   await expect(store.ping()).rejects.toBeInstanceOf(ConnectionError)
 })
 
-/** Isolate database files and any SQLite sidecars for this test. */
+/** Give each test a private directory so SQLite files and sidecars cannot affect other tests. */
 function databaseFile() {
   const directory = mkdtempSync(join(tmpdir(), 'seemsfine-sqlite-'))
 
   return {
     path: join(directory, 'test.sqlite'),
-    /** Remove temporary files after all handles have been released. */
+    /** Remove the whole directory so SQLite sidecars are cleaned up along with the database. */
     [Symbol.dispose]() {
       rmSync(directory, { recursive: true, force: true })
     },

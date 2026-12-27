@@ -12,7 +12,7 @@ const orders = new Collection({ name: 'orders', schema: Order })
 app.register(orders, { authorize: () => true })
 await app.open()
 
-// In Multi, request a URL on the tenant's registered hostname.
+// In Multi, use the tenant's registered hostname so the server can scope each request to its owner.
 if (import.meta.main) {
   const created = await app.request('/orders', {
     method: 'POST',

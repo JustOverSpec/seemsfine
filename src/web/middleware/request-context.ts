@@ -6,14 +6,14 @@ import type { Datastore } from '#datastores'
 import type { TenantResource } from '#models'
 
 export type RequestVariables = RequestIdVariables & {
-  /** Return milliseconds since the request context was initialized. */
+  /** Measure elapsed milliseconds from context initialization so handlers share a common start time. */
   elapsedMs: () => number
 }
 
 export type ServerEnv = {
   Variables: RequestVariables & {
     tenant: Readonly<TenantResource> | undefined
-    /** Resolve the connection only for this request's opening of the server. */
+    /** Bind access to this server opening so an in-flight request cannot switch connections after a restart. */
     getDatastore: () => Datastore
   }
 }
@@ -23,10 +23,10 @@ export type RequestContext = Context<ServerEnv>
 const resolveId = requestId()
 const initialized = new WeakSet<Context>()
 
-/** Give downstream handlers a request ID and an elapsed timer. */
+/** Share one ID and timer so logs and response headers can be tied to the same request. */
 export function requestContext(): MiddlewareHandler<{ Variables: RequestVariables }> {
   return (c, next) => {
-    // Hono's route() can run multiple request context handlers on the same context.
+    // Reuse the original ID and timer when Hono runs this middleware again on a mounted route.
     if (initialized.has(c)) return next()
 
     return resolveId(c, async () => {
@@ -37,7 +37,7 @@ export function requestContext(): MiddlewareHandler<{ Variables: RequestVariable
       initialized.add(c)
 
       await next()
-      // Raw responses can discard or replace the header Hono set before dispatch.
+      // Restore the ID after dispatch because a raw response can replace the header set by Hono.
       c.header('X-Request-Id', id)
     })
   }

@@ -21,7 +21,7 @@ export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   createInputValidator?: z.ZodObject
   updateInputValidator?: z.ZodObject
   outputValidator?: z.ZodObject
-  /** Construct one controller after the collection has initialized its validators. */
+  /** Build the controller after its validators so it can handle direct calls before registration. */
   controller?: new (
     collection: Collection<M>,
   ) => Controller<M>
@@ -34,7 +34,7 @@ export function isName(value: unknown) {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value)
 }
 
-/** Reuse stored values for shared fields. Only explicitly replaced validators parse output again. */
+/** Reuse stored values for shared fields so only replacement validators can transform them again. */
 function outputField(source: z.core.$ZodType | undefined, output: z.core.$ZodType): z.core.$ZodType {
   if (output === source) return z.unknown().optional()
   if (output instanceof z.ZodObject && source instanceof z.ZodObject) return outputFields(source, output)
@@ -53,7 +53,7 @@ function outputField(source: z.core.$ZodType | undefined, output: z.core.$ZodTyp
   return output
 }
 
-/** Preserve the output object's refinements while removing undeclared fields. */
+/** Strip undeclared fields so legacy data stays private while the output object still runs its refinements. */
 function outputFields(model: z.ZodObject, output: z.ZodObject): z.ZodObject {
   const fields = Object.entries(output.shape).map(([key, field]) => [key, outputField(model.shape[key], field)])
 
@@ -77,14 +77,14 @@ export class Collection<M extends ResourceModel = ResourceModel> {
   readonly #overrides: { create?: z.ZodObject; update?: z.ZodObject }
   #comparableFields?: ComparableFields
 
-  /** Resolve lazy field schemas once, when a route or controller first lists this collection. */
+  /** Wait until the first list query so lazy schemas can refer to models declared later. */
   get comparableFields() {
     this.#comparableFields ??= comparableFields(this.schema, this.queryFields)
 
     return this.#comparableFields
   }
 
-  /** Resolve targets by identity after registration and describe the stored UUID fields to the datastore. */
+  /** Resolve registered targets by identity so a namesake cannot supply the datastore’s relationship rules. */
   async relationships(collections: ReadonlyMap<string, Collection>): Promise<Relationship[]> {
     return resolveRelationships(this, this.#parentOptions, collections)
   }
@@ -94,7 +94,7 @@ export class Collection<M extends ResourceModel = ResourceModel> {
     return this.#overrides[action]
   }
 
-  /** Derive field validators from the shape. Whole-record refinements run after managed fields are available. */
+  /** Derive input validators from the shape so whole-record checks can wait for server-managed fields. */
   constructor(options: CollectionOptions<M>) {
     if (!isName(options.name)) {
       throw new TypeError('A collection name must contain only letters, digits, underscores and hyphens')

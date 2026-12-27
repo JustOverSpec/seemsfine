@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-/** Retry until Bun starts listening or the startup deadline expires. */
+/** Retry until the deadline so a request sent before Bun starts listening does not fail the test. */
 async function requestExample(url: string, signal: AbortSignal) {
   while (!signal.aborted) {
     const response = await fetch(url, { signal, redirect: 'manual' }).catch(() => undefined)

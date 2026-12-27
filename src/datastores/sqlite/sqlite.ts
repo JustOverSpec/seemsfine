@@ -9,7 +9,7 @@ import { prepareRecords, SqliteOperations } from './operations.ts'
 import { enforceRelationships } from './relationships.ts'
 import { enforceUnique } from './unique.ts'
 
-/** Retain the underlying failure for server diagnostics. */
+/** Wrap the SQLite failure in a public connection error and retain the cause for server diagnostics. */
 function createConnectionError(cause: unknown) {
   const error = new ConnectionError()
 
@@ -28,7 +28,7 @@ export class SqliteDatastore implements Datastore {
   #closed = false
   #recordsReady = false
 
-  /** Open a connection and verify the file before exposing it to callers. */
+  /** Read the schema version on open so an unreadable database fails during startup. */
   constructor(path?: string) {
     if (path === undefined) {
       initializeConfig()
@@ -57,14 +57,14 @@ export class SqliteDatastore implements Datastore {
     this.#db = db
   }
 
-  /** Existing scopes must also stop working after the connection closes. */
+  /** Check every access so even handles created before shutdown reject work on a closed connection. */
   #getOpenConnection() {
     if (this.#closed) throw new ConnectionError()
 
     return this.#db
   }
 
-  /** Prepare the records table once, on the first operation that requires it. */
+  /** Delay table creation until the first record operation so a health check needs no schema changes. */
   #getRecordConnection() {
     const db = this.#getOpenConnection()
 
@@ -76,24 +76,24 @@ export class SqliteDatastore implements Datastore {
     return db
   }
 
-  /** Bind one owner without creating tables or acquiring a write lock. */
+  /** Defer table setup when binding an owner so creating a handle needs no write lock. */
   readonly getScopedOperations: Datastore['getScopedOperations'] = (owner) => {
     this.#getOpenConnection()
 
     return new SqliteOperations(() => this.#getRecordConnection(), owner)
   }
 
-  /** Install the relationship rules for all registered source collections together. */
+  /** Install relationship rules together so a failed change cannot leave a partially updated graph. */
   readonly enforceRelationships: NonNullable<Datastore['enforceRelationships']> = async (collections) => {
     enforceRelationships(this.#getRecordConnection(), collections)
   }
 
-  /** Install persistent per-owner constraints on the shared collection. */
+  /** Persist unique indexes by owner so different tenants can reuse the same values. */
   readonly enforceUnique: Datastore['enforceUnique'] = async (collection, fields) => {
     enforceUnique(this.#getRecordConnection(), collection, fields)
   }
 
-  /** Check that SQLite can still execute a statement. */
+  /** Run a constant query so health checks can verify the connection before any tables exist. */
   readonly ping = async () => {
     try {
       this.#db.query('SELECT 1').get()
@@ -102,7 +102,7 @@ export class SqliteDatastore implements Datastore {
     }
   }
 
-  /** Release the SQLite connection. */
+  /** Close SQLite and mark the handle closed so existing scopes reject further operations. */
   readonly close = async () => {
     this.#db.close()
     this.#closed = true

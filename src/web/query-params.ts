@@ -9,16 +9,16 @@ import { InputValidationError } from '#errors'
 
 const jsonNumber = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/
 
-/** Reads a filter's text as its field's type, or returns undefined if it is not a value of that type. */
+/** Parse filters by field type so invalid numbers and booleans produce a validation error instead of a comparison. */
 function filterValue(type: FieldType, text: string) {
-  // ListFilter's number schema also rejects overflow to infinity.
+  // Check JSON syntax here and let ListFilter reject numbers that overflow to infinity.
   if (type === 'number') return jsonNumber.test(text) ? Number(text) : undefined
   if (type !== 'boolean') return text
   if (text === 'true') return true
   if (text === 'false') return false
 }
 
-/** A comma-separated selector can be absent or explicitly empty, but never repeated. */
+/** Reject repeated selectors so there is only one list of names to interpret, even when it is empty. */
 function readNames(query: URLSearchParams, name: string) {
   const values = query.getAll(name)
   const text = values[0]
@@ -29,7 +29,10 @@ function readNames(query: URLSearchParams, name: string) {
   return new Set(text ? text.split(',') : [])
 }
 
-/** An absent fieldset keeps the full response. An empty one keeps only the ID. */
+/**
+ * Check field names against the output schema so selectors cannot expose hidden fields.
+ * Omitting the fieldset keeps all permitted fields. An empty one keeps only the ID, if permitted.
+ */
 function readFieldset(query: URLSearchParams, output: z.ZodObject, name: string) {
   const fields = readNames(query, name)
 
@@ -48,7 +51,7 @@ export type Selection<T> = {
   includes: Map<string, { field: string; target: T; fields?: Set<string> }>
 }
 
-/** Validate the primary fields and one level of relationships before either GET route reads any records. */
+/** Validate fields and relationships before lookup so invalid selectors fail even for empty pages and null links. */
 export function readSelection<T extends { outputValidator: z.ZodObject }>(
   query: URLSearchParams,
   collection: { outputValidator: z.ZodObject; inclusions: ReadonlyMap<string, { field: string; target: T }> },
@@ -77,9 +80,8 @@ export function readSelection<T extends { outputValidator: z.ZodObject }>(
 }
 
 /**
- * Reads the page, filters and sort a query asks for. JSON:API reserves the names `page`, `filter` and `sort`, alone or
- * before a bracket, so an unsupported one is an error: ignoring it would answer a different question.
- * Other names belong to the app.
+ * Read pagination, filters and sorting while leaving unrelated parameters to the application.
+ * Reject unsupported forms of these parameters because silently ignoring one could return the wrong records.
  */
 export function readListQuery(query: URLSearchParams, fields: ComparableFields): QueryParams {
   const params = new Map<string, string | undefined>()
@@ -102,7 +104,7 @@ export function readListQuery(query: URLSearchParams, fields: ComparableFields):
       continue
     }
 
-    // Preserve shorthand equality for literal field names that contain brackets.
+    // Try the whole field name first so literal brackets cannot be mistaken for an operator.
     const content = /^filter\[(.*)\]$/.exec(name)?.[1] ?? ''
     const match = fields.has(content) ? null : /^(.*)\]\[([^\]]+)$/.exec(content)
     const field = match?.[1] ?? content

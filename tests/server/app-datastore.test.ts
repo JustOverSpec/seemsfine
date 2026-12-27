@@ -33,7 +33,7 @@ test('only one server can start, run or close at a time', async () => {
 })
 
 test('the server closes its fallback connection when JavaScript supplies null', async () => {
-  // @ts-expect-error JavaScript callers can pass null despite the optional TypeScript property.
+  // @ts-expect-error Pass null as a JavaScript caller could to check who closes the fallback connection.
   const app = new FineServer({ datastore: null })
 
   await app.open()
@@ -136,11 +136,11 @@ test('routes registered before startup stay unavailable until the server opens',
 test('a failing router is rejected before opening storage', async () => {
   const router = {
     name: 'failing router',
-    /** Reject middleware registration during startup. */
+    /** Fail middleware registration to check that router setup precedes opening storage. */
     add() {
       throw new Error('router setup failed')
     },
-    /** No request should be dispatched after startup fails. */
+    /** Throw on dispatch to catch any use of a router that failed to initialize. */
     match(): never {
       throw new Error('unexpected dispatch')
     },

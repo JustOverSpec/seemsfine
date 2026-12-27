@@ -45,12 +45,12 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
     return { tenantId: requireTenantId(c) }
   }
 
-  /** Keep the original scope helper available to existing applications. */
+  /** Resolve tenant scope under the original method name so existing controllers can keep calling scope(). */
   static scope(c: RequestContext) {
     return ResourceController.resolveTenantScope(c)
   }
 
-  /** Keep the original output helper available to existing applications. */
+  /** Validate output under the original method name so existing controllers retain the same field protections. */
   static output(collection: Collection, record: object) {
     return BaseController.validateOutput(collection, record)
   }
@@ -78,7 +78,7 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
     return link
   }
 
-  /** A tenant-wide lookup may return a record belonging to a different parent. */
+  /** Treat a parent mismatch as missing so a tenant-wide lookup cannot reveal another parent’s child. */
   protected assertRecordBelongsToParent(record: DatastoreRecord, parent?: Parent) {
     if (parent && record[parent.field] !== parent.value) throw new RecordNotFoundError()
   }
@@ -90,7 +90,7 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
     return { ...query, filters: [...query.filters, parent] }
   }
 
-  /** Only reuse a batched read for the collection, tenant and ancestors that authorized it. */
+  /** Recheck the batched record’s identity and scope so overrides cannot reuse it outside the authorized request. */
   #getVerifiedIncludedRecord(c: RequestContext, id: string, parents: ParentIds) {
     const included = prefetched.get(c)
 

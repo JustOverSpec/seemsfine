@@ -3,7 +3,7 @@ import { SQLiteError } from 'bun:sqlite'
 import { ConstraintViolationError, QueryError, RecordNotFoundError, UniqueViolationError } from '#errors'
 import { isIdentifier } from '../datastore.ts'
 
-/** Reject identifiers that cannot be round-tripped through SQLite text bindings. */
+/** Reject identifiers that SQLite text bindings could alter so lookups cannot match a different key. */
 export function validateIdentifier(value: string) {
   if (!isIdentifier(value)) {
     throw new TypeError('Expected a nonblank, well-formed identifier without NUL')

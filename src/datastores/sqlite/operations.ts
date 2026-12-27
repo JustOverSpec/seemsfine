@@ -7,7 +7,7 @@ import { DatastoreRecord, ListPage } from '../datastore.ts'
 import { buildListQuery } from './query-builder.ts'
 import { query, validateIdentifier } from './sql.ts'
 
-// Tenant identifiers cannot be blank. Keep the empty key for existing Solo records.
+// Reserve a single space for deployment data because tenant IDs cannot be blank and Solo uses the empty string.
 const deploymentOwner = ' '
 
 /** Require exactly one owner so malformed scopes cannot fall back to another owner's data. */
@@ -23,7 +23,7 @@ function resolveOwnerKey(scope: DatastoreScope) {
 
 type StoredRow = { document: string }
 
-/** Validate before writing and verify that serialization preserves record identity. */
+/** Check the serialized document so its ID and ownership cannot diverge from the row that stores it. */
 function serialize(db: Database, record: DatastoreRecord) {
   let id: string
   let document: string
@@ -70,7 +70,7 @@ export class SqliteOperations implements DatastoreOperations {
   readonly #connection: () => Database
   readonly #requireRegistration: boolean
 
-  /** Bind the owner and its registration rule once, even for standalone connections with an explicit path. */
+  /** Resolve registration requirements here so opening a database by path cannot bypass Multi tenant checks. */
   constructor(connection: () => Database, scope: DatastoreScope) {
     this.#owner = resolveOwnerKey(scope)
     this.#connection = connection
@@ -80,7 +80,7 @@ export class SqliteOperations implements DatastoreOperations {
     this.#requireRegistration = tenantOwned && config.deploymentMode === 'MULTI'
   }
 
-  /** Insert without replacing an existing record. */
+  /** Use a plain insert so a duplicate ID raises a conflict instead of overwriting the original record. */
   readonly create: DatastoreOperations['create'] = async (collection, record) => {
     const db = this.#connection()
     const { id, document } = serialize(db, record)
@@ -103,7 +103,7 @@ export class SqliteOperations implements DatastoreOperations {
     query(() => db.query(`${insert} VALUES (?, ?, ?, ?)`).run(...values))
   }
 
-  /** Treat records outside the scope as missing. */
+  /** Match both owner and ID so another owner’s record is indistinguishable from a missing one. */
   readonly get: DatastoreOperations['get'] = async (collection, id) => {
     const db = this.#connection()
     const row = query(() =>
@@ -133,7 +133,7 @@ export class SqliteOperations implements DatastoreOperations {
     return new Map(rows.map(({ id, document }) => [id, JSON.parse(document)]))
   }
 
-  /** Read the page and total in one transaction, keeping rowid as the final tie-breaker. */
+  /** Read both queries in one transaction so a concurrent write cannot change the total between reads. */
   readonly list: DatastoreOperations['list'] = async (collection, page) => {
     const db = this.#connection()
     const parsed = ListPage.safeParse(page)
@@ -167,7 +167,7 @@ export class SqliteOperations implements DatastoreOperations {
     return result.changes > 0
   }
 
-  /** Roll back tenant deletion if any collection, including an unregistered one, still has records. */
+  /** Check every collection before committing a tenant deletion so even unregistered collections keep their owner. */
   readonly delete: DatastoreOperations['delete'] = async (collection, id) => {
     const db = this.#connection()
     const statement = 'DELETE FROM fine_records WHERE collection = ? AND owner = ? AND id = ?'

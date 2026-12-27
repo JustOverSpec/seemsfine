@@ -3,7 +3,7 @@ import { createSqliteDatastore } from 'seemsfine/datastores'
 import { config } from 'seemsfine/services'
 
 // FINE_DEPLOYMENT_MODE=MULTI bun examples/04-deployment-modes.ts
-// Only this demo's in-process setup requests carry the private environment object.
+// Require the private setup object so only this demo's in-process requests can register tenants.
 const setup = {}
 const app = new FineServer({
   datastore: createSqliteDatastore(':memory:'),

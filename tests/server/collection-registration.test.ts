@@ -262,7 +262,7 @@ test.each([null, ''])('malformed compoundUnique %j preserves the existing constr
   const datastore = datastores.createSqliteDatastore(':memory:')
   const records = datastore.getScopedOperations({ solo: true })
   const app = new FineServer({ datastore })
-  // @ts-expect-error JavaScript applications may supply a non-array declaration.
+  // @ts-expect-error Supply a non-array value to check that failed startup preserves existing uniqueness rules.
   const schema = Order.meta({ constraints: { compoundUnique } })
 
   try {

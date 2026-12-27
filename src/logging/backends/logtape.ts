@@ -4,7 +4,7 @@ import { getAnsiColorFormatter, getConsoleSink, getJsonLinesFormatter, withFilte
 import type { LogFields, LoggerBackend, LogLevel } from '../logger.ts'
 import { config } from '#services'
 
-/** Keep formatting and severity filtering local to this LogTape sink. */
+/** Filter and format framework events in a dedicated sink to leave application logs unaffected. */
 export default class LogTapeBackend implements LoggerBackend {
   readonly #pretty = config.serverLogFormat === 'pretty'
   readonly #sink: Sink
@@ -21,7 +21,7 @@ export default class LogTapeBackend implements LoggerBackend {
     this.#sink = withFilter(output, threshold === 'silent' ? null : threshold)
   }
 
-  /** Preserve literal template markers and include properties in pretty output. */
+  /** Pass the message literally so braces survive formatting, and show structured fields in pretty output. */
   log(level: LogLevel, properties: LogFields, message: string) {
     this.#sink({
       category: ['seemsfine'],

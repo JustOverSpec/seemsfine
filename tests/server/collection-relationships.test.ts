@@ -40,7 +40,7 @@ const Booking = Resource.extend({
   price: z.number(),
 })
 
-/** Startup must fail before any collection can be used. */
+/** Check the startup error so invalid relationships cannot go unnoticed until the first request. */
 async function rejectsStartup(collections: Collection[], reason: RegExp) {
   const app = new FineServer()
 
@@ -74,15 +74,15 @@ test('relationships require a declared UUID field and a valid deletion policy', 
       schema: Booking,
       references: { customerId: { collection: locations, onDelete: 'setNull' } },
     }),
-    // @ts-expect-error A reference needs a collection instance.
+    // @ts-expect-error Pass a factory to verify that references must identify a concrete collection at startup.
     new Collection({ name: 'e', schema: Booking, references: { customerId: () => locations } }),
     new Collection({
       name: 'f',
       schema: Booking,
-      // @ts-expect-error Unsupported deletion policy.
+      // @ts-expect-error Reject an unknown deletion policy so it cannot silently disable integrity checks.
       references: { customerId: { collection: locations, onDelete: 'ignore' } },
     }),
-    // @ts-expect-error A parent cannot be cleared.
+    // @ts-expect-error Reject setNull because a nested record must always have a parent.
     new Collection({ name: 'g', schema: Booking, parent: { collection: locations, onDelete: 'setNull' } }),
     new Collection({ name: 'h', schema: Booking, parent: locations, parentIdField: 'stylistId' }),
     new Collection({
@@ -113,7 +113,7 @@ test('startup rejects a cycle even when each collection is registered', async ()
   const customers = new Collection({ name: 'customers', schema: Booking })
   const bookings = new Collection({ name: 'bookings', schema: Booking, references: { customerId: customers } })
 
-  // Simulate a JavaScript caller constructing a cycle after both instances exist.
+  // Link the collections after construction to check that startup still catches cycles.
   Object.assign(customers.references, { stylistId: bookings })
   await rejectsStartup([bookings, customers], /cycle/i)
 })
@@ -233,7 +233,7 @@ test('setNull requires the reference field to accept null even after refinements
 
 test('invalid reference maps cannot silently remove constraints', () => {
   for (const references of [null, [], () => locations, new Map()]) {
-    // @ts-expect-error JavaScript callers can pass values outside the supported declaration shape.
+    // @ts-expect-error Try malformed JavaScript inputs to ensure they cannot silently disable reference checks.
     expect(() => new Collection({ name: 'rooms', schema: Booking, references })).toThrow(/references/)
   }
 })
@@ -253,7 +253,7 @@ test('a nested record follows its parent cascade and a separate nullable referen
   app.register(locations, allow)
   app.register(stylists, allow)
 
-  /** Create a record through the application and read its managed ID. */
+  /** Return the ID from each POST so deletion checks follow the exact records linked by the application. */
   async function post(path: string, body = {}) {
     const response = await app.request(path, { method: 'POST', body: JSON.stringify(body) })
 

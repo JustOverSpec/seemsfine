@@ -16,7 +16,7 @@ test('Solo accepts any host without looking up a domain', async () => {
 })
 
 test('Multi resolves domains before dispatching requests', () => {
-  // The shared configuration is frozen on first access.
+  // Run Multi in a fresh process because the shared configuration is frozen at initialization.
   const result = Bun.spawnSync([process.execPath, '--no-env-file', `${import.meta.dir}/fixtures/multi.ts`], {
     env: {
       FINE_SQLITE_PATH: ':memory:',

@@ -2,11 +2,11 @@ import { z } from 'zod'
 
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()])
 
-/** Settings shared by individual and compound uniqueness. */
+/** Share one schema so single and compound keys accept the same uniqueness options. */
 export const UniqueOptions = z.strictObject({
-  /** Public conflict detail. Defaults to the field names. */
+  /** Name the conflict for clients when the default list of field names would be unclear. */
   name: z.string().regex(/\S/).optional(),
-  /** Set to false to fold ASCII case in string keys. Defaults to true. */
+  /** Set to false to treat ASCII case variants as duplicates. Comparisons are case-sensitive by default. */
   caseSensitive: z.boolean().optional(),
   /** Match every condition exactly. Check entries directly because Zod records omit literal __proto__ keys. */
   where: z
@@ -22,7 +22,7 @@ export const UniqueOptions = z.strictObject({
 
 export type UniqueOptions = z.infer<typeof UniqueOptions>
 
-/** Fields that must be unique together within an owner. */
+/** Scope each unique key to its owner so different tenants can reuse the same combination of values. */
 export const UniqueConstraint = UniqueOptions.extend({
   fields: z.array(z.string()).min(1).readonly(),
 })
@@ -31,19 +31,19 @@ export type UniqueConstraint = z.infer<typeof UniqueConstraint>
 
 /** Field metadata declares storage preferences. Parsing a record does not enforce them. */
 export type ResourceFieldConstraints = {
-  /** Values should be unique within a tenant, ignoring null and missing values. */
+  /** Require distinct values per owner but skip null and missing keys so optional fields can stay unset. */
   unique?: boolean | UniqueOptions
   /** The field is frequently queried and may benefit from an index. */
   indexed?: boolean
 }
 
-/** Object metadata describes constraints that span multiple fields. */
+/** Declare multi-field rules on the object so the collection can resolve the participating fields together. */
 export type ResourceSchemaConstraints = {
-  /** Each ordered group of fields should be unique together. */
+  /** Enforce uniqueness on each combination so individual values can still repeat. */
   compoundUnique?: readonly UniqueConstraint[]
 }
 
-// Check constraint names at the Zod .meta() call where applications declare them.
+// Type Zod metadata so misspelled constraint names are caught where the application declares them.
 declare module 'zod' {
   interface GlobalMeta {
     constraints?: ResourceFieldConstraints & ResourceSchemaConstraints

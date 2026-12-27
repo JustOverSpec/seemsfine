@@ -57,7 +57,7 @@ test('models cannot declare the tenant field owned by the datastore', () => {
 test('collection paths are literal and cannot shadow another collection or item', () => {
   const app = new FineServer()
 
-  /** Try to mount another collection at the supplied path. */
+  /** Register each candidate alongside accounts to catch paths that would shadow its routes. */
   const at = (path: string) => app.register(new Collection({ name: 'users', schema: Account, path }))
 
   app.register(new Collection({ name: 'accounts', schema: Account, path: '/api/accounts' }))

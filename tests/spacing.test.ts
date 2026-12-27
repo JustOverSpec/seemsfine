@@ -6,7 +6,7 @@ import { join } from 'node:path'
 const project = join(import.meta.dir, '..')
 const biome = join(project, 'node_modules', '.bin', 'biome')
 
-/** Runs Biome on a temporary TypeScript source file. */
+/** Lint a temporary file with only the project plugin enabled so other Biome rules cannot affect the result. */
 function lint(source: string) {
   const directory = mkdtempSync(join(tmpdir(), 'seemsfine-spacing-'))
   const fixture = join(directory, 'sample.ts')

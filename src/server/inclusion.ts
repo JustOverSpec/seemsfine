@@ -24,7 +24,7 @@ type Read = {
 
 const idSchema = z.uuid()
 
-/** Use stored ancestor IDs to reconstruct each target route, even for references into a separate hierarchy. */
+/** Rebuild target paths from stored ancestor IDs so authorization sees the target’s own parent hierarchy. */
 async function itemPaths(operations: DatastoreOperations, target: Collection, rows: Map<string, DatastoreRecord>) {
   const paths = new Map<string, string>()
   const current = new Map(rows)
@@ -64,12 +64,12 @@ async function itemPaths(operations: DatastoreOperations, target: Collection, ro
   return paths
 }
 
-/** Reuse each target's GET route while loading its records in batches scoped to this request. */
+/** Batch related records per request and reuse target GET routes to preserve their read policies. */
 export class Inclusion {
   readonly policies = new Map<Collection, RegistrationOptions['authorize']>()
   readonly #requests = new WeakMap<Request, Read>()
 
-  /** Only the intended, authorized target route may consume a prefetched record. */
+  /** Check the target, ID and tenant so a subrequest cannot consume another route’s prefetched record. */
   get(c: RequestContext, target: Collection, id: string, parents: ParentIds) {
     const read = this.#requests.get(c.req.raw)
 
@@ -111,11 +111,11 @@ export class Inclusion {
 
   /** Group links to the same collection so shared records need one lookup and one authorized representation. */
   async expand(app: FineServer, c: RequestContext, { fields, includes }: Selection<Collection>, outputs: Data[]) {
-    // Resolve links from the full validated output even if the fieldset omits their foreign keys.
+    // Keep the full output for link lookup so hiding a foreign key in the fieldset still allows inclusion.
     const records = fields ? outputs.map((output) => selectFields(output, fields)) : outputs
 
     if (!includes.size) return records
-    // Hono route() copies routes, even at "/". A subrequest here cannot run the host's middleware.
+    // Reject copied routes because internal GET requests would bypass the outer Hono app’s middleware.
     const route = matchedRoutes(c)[c.req.routeIndex]
 
     if (!route || !app.routes.includes(route)) throw new HTTPException(403)

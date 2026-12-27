@@ -10,7 +10,7 @@ import { config, log } from '#services'
 
 const bodyHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'etag', 'transfer-encoding'])
 
-/** Identify the unmatched route without reflecting query parameters. */
+/** Report the unmatched method and path so callers can identify the route without echoing sensitive query values. */
 export function handleNotFound(c: Context) {
   return c.json(
     { errors: [{ status: 404, title: 'Not Found', detail: `${c.req.method} ${c.req.path} not found` }] },
@@ -18,7 +18,7 @@ export function handleNotFound(c: Context) {
   )
 }
 
-/** Respond even when the server has no logger or request context yet. */
+/** Return a static 503 so requests during startup can fail safely before logging and request context exist. */
 export function serviceUnavailable(c: Context) {
   return c.json(
     { errors: [{ status: 503, title: 'Service Unavailable', detail: 'The service is temporarily unavailable' }] },
@@ -28,7 +28,7 @@ export function serviceUnavailable(c: Context) {
 
 /** Log the original exception and keep server diagnostics out of the response. */
 export function handleError<V extends RequestVariables>(error: Error, c: Context<{ Variables: V }>) {
-  // Hono carries headers from a response created with this context into the replacement JSON.
+  // Clear inherited body headers so Hono cannot reuse the old length or encoding for the JSON error.
   for (const name of bodyHeaders) c.header(name, undefined)
 
   const diagnostics = {
@@ -83,7 +83,7 @@ export function handleError<V extends RequestVariables>(error: Error, c: Context
   const response = c.json({ errors: [{ status, title, detail }] }, status)
 
   if (error instanceof HTTPException && error.res) {
-    // Keep protocol headers such as authentication challenges when replacing the body.
+    // Preserve protocol headers so clients still receive authentication challenges with the JSON error.
     for (const [name, value] of error.res.headers) {
       if (bodyHeaders.has(name) || response.headers.get(name) === value) continue
       response.headers.append(name, value)
@@ -116,7 +116,7 @@ export async function parseJson<T>(c: Context, schema: ZodType<T>): Promise<T> {
 
 /** Mark schema failures from request input while retaining the original issues for diagnostics. */
 class RequestValidationError extends InputValidationError {
-  /** Keep the original schema error as the cause. */
+  /** Retain the Zod error so the handler can report field paths and codes without exposing private input. */
   constructor(override readonly cause: ZodError) {
     super(422, 'validation error')
   }

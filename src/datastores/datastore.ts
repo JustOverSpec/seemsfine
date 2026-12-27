@@ -38,7 +38,7 @@ function isJson(value: unknown, ancestors: Set<object>): boolean {
 
 export const DatastoreRecord = z.custom<{ id: string; [field: string]: z.infer<z.ZodJSONSchema> }>((record) => {
   if (!record || typeof record !== 'object' || Array.isArray(record) || Object.hasOwn(record, 'tenantId')) return false
-  // A getter could return a different ID when the datastore serializes the record.
+  // Require an enumerable data property because a getter could change the ID during serialization.
   const field = Object.getOwnPropertyDescriptor(record, 'id')
   const id: unknown = field?.enumerable && field.value
 
@@ -94,26 +94,26 @@ export interface DatastoreOperations {
    */
   create(collection: string, record: DatastoreRecord): Promise<void>
 
-  /** Return this owner's record or null if it does not exist. */
+  /** Return null for missing and out-of-scope IDs alike so callers cannot detect another owner’s records. */
   get(collection: string, id: string): Promise<DatastoreRecord | null>
 
-  /** Return the requested records keyed by ID, omitting missing records and those outside this owner. */
+  /** Index this owner’s matches by ID so callers can resolve many links in one read. Omit missing IDs. */
   getByIds(collection: string, ids: readonly string[]): Promise<Map<string, DatastoreRecord>>
 
-  /** Read one page and its total from the same snapshot. Ties retain insertion order. */
+  /** Use one snapshot so writes cannot skew the page total. Break ties by insertion order. */
   list(collection: string, page: ListPage): Promise<{ records: DatastoreRecord[]; total: number }>
 
-  /** Replace the document only if its stored JSON still matches expected, including key order. */
+  /** Return false on a JSON mismatch, including key order, so a stale update cannot overwrite a newer version. */
   update(collection: string, next: DatastoreRecord, expected: DatastoreRecord): Promise<boolean>
 
   /**
-   * Delete this owner's record and return whether it existed. Deleting a deployment tenant must atomically
-   * reject with ConstraintViolationError while any collection contains records belonging to that tenant.
+   * Delete this owner’s record and report whether it existed. To prevent orphaned data, atomically reject
+   * tenant deletion with ConstraintViolationError if any collection still holds records for that tenant.
    */
   delete(collection: string, id: string): Promise<boolean>
 }
 
-/** A resolved link from a record field to an ID in another collection under the same owner. */
+/** Describe the target and deletion policy so adapters can enforce links within a single owner’s records. */
 export const Relationship = z
   .strictObject({
     field: z.string().refine((field) => !['id', 'createdAt', 'updatedAt', 'tenantId'].includes(field)),
@@ -129,7 +129,7 @@ export const Relationship = z
 
 export type Relationship = z.infer<typeof Relationship>
 
-/** Validate direct datastore calls before changing any indexes. */
+/** Validate direct calls before changing indexes so malformed rules cannot displace working constraints. */
 export function validateUnique(constraints: readonly (string | UniqueConstraint)[]) {
   if (!Array.isArray(constraints)) throw new TypeError('Expected an array of unique constraints')
   const names = new Set<string>()
@@ -146,23 +146,23 @@ export function validateUnique(constraints: readonly (string | UniqueConstraint)
 }
 
 export interface Datastore {
-  /** Replace the listed collections' outgoing relationships together, validating existing records first. */
+  /** Validate existing records and replace outgoing rules together so a failure preserves the previous graph. */
   enforceRelationships?(collections: ReadonlyMap<string, readonly Relationship[]>): Promise<void>
 
-  /** Bind record operations to one explicit owner for the lifetime of this handle. */
+  /** Bind the handle to one owner for its lifetime so later calls cannot silently switch scope. */
   getScopedOperations(owner: DatastoreScope): DatastoreOperations
 
-  /** Replace this collection's unique constraints atomically. Null and absent values do not conflict. */
+  /** Replace rules atomically to preserve them on failure. Null and absent values do not conflict. */
   enforceUnique(collection: string, constraints: readonly (string | UniqueConstraint)[]): Promise<void>
 
-  /** Check the connection without touching application records. Reject with ConnectionError if unavailable. */
+  /** Probe without application data so health checks need no owner. Reject with ConnectionError on failure. */
   ping(): Promise<void>
 
-  /** Release this connection. Calling close again is harmless. */
+  /** Release the connection idempotently so cleanup can safely run again after a partial shutdown. */
   close(): Promise<void>
 }
 
-/** Open the configured datastore. The caller must close it. */
+/** Open a standalone datastore without publishing it to the server. The caller owns cleanup. */
 export async function openDatastore(): Promise<Datastore> {
   // The adapter uses the schemas above, so load it after this module initializes.
   const { createSqliteDatastore } = await import('./sqlite/sqlite.ts')

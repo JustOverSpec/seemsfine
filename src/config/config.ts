@@ -13,10 +13,10 @@ const variableWidth = 39
 const valueWidth = 32
 
 /**
- * Formats one row of the startup configuration report, wrapping the value by terminal display width.
+ * Wrap values by display width so wide characters and long settings leave the source column aligned.
  */
 function formatRow(variable: string, value: string, source: string): string {
-  // Preserve explicit line breaks and render other terminal controls as visible text.
+  // Escape terminal controls so settings cannot change the display, but keep intentional line breaks.
   const printable = value.replace(/\p{Cc}/gu, (char) =>
     char === '\n' ? char : `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`,
   )
@@ -40,7 +40,7 @@ export interface FineConfig extends ConfigValues {}
 
 // biome-ignore lint/suspicious/noUnsafeDeclarationMerging: The constructor assigns every schema-derived setting.
 export class FineConfig {
-  /** Validates the supplied environment, treating blank settings as unset. */
+  /** Treat blank settings as missing so each schema can apply its default during validation. */
   constructor(env: Readonly<Record<string, string | undefined>> = process.env) {
     for (const [variable, { name, schema }] of Object.entries(variables)) {
       const parsed = schema.safeParse(env[variable]?.trim() || undefined)
@@ -52,7 +52,7 @@ export class FineConfig {
   }
 }
 
-/** Validate every setting together and print the optional report only after validation succeeds. */
+/** Freeze validated settings before reporting them so the startup report matches the values services use. */
 export function loadConfig(): FineConfig {
   const settings = Object.freeze(new FineConfig())
 

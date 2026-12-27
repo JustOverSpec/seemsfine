@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { ResourceFieldConstraints, UniqueConstraint } from '#models'
 import { UniqueOptions } from '#models'
 
-/** A wrapper may override a nested mark. For a transform prefer the stored output's mark. */
+/** Honor wrapper overrides and prefer output metadata in a pipeline because uniqueness applies to stored values. */
 function resolveUniqueConstraint(schema: z.core.$ZodType): ResourceFieldConstraints['unique'] {
   const mark = z.globalRegistry.get(schema)?.constraints?.unique
 
@@ -16,7 +16,7 @@ function resolveUniqueConstraint(schema: z.core.$ZodType): ResourceFieldConstrai
   return 'innerType' in def ? resolveUniqueConstraint(def.innerType) : undefined
 }
 
-/** Resolve resource metadata to the datastore's single and compound uniqueness rules. */
+/** Check single and compound rules against the model so the datastore never indexes an undeclared field. */
 export function uniqueConstraints({ name, schema: model }: { name: string; schema: z.ZodObject }) {
   const fields: (string | UniqueConstraint)[] = []
 

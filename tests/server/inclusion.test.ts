@@ -14,7 +14,7 @@ const allow = { authorize: () => true }
 const Stylist = NamedResource.extend({ password: z.string() })
 const Booking = Resource.extend({ stylistId: z.uuid().nullish() })
 
-/** Start an isolated server and close it even when an assertion fails. */
+/** Register cleanup before startup so a failed test cannot leave the active server blocking the next one. */
 async function open(app: FineServer) {
   onTestFinished(() => app.close())
   await app.open()
@@ -22,7 +22,7 @@ async function open(app: FineServer) {
   return app
 }
 
-/** Create a record using the same routes as an application. */
+/** Create records through the API so inclusion tests can compare them with their public representation. */
 async function create(app: FineServer, path: string, body: object) {
   const response = await app.request(path, { method: 'POST', body: JSON.stringify(body) })
 
@@ -203,11 +203,13 @@ test('multiple links batch each target once and run its custom GET and output po
     const operations = getScopedOperations(owner)
     const { get, getByIds } = operations
 
+    // Record each batch size to detect repeated lookups for links to the same person.
     operations.getByIds = (name, ids) => {
       calls.push(`${name}:${ids.length}`)
 
       return getByIds(name, ids)
     }
+    // Track individual reads too, since they would bypass batching.
     operations.get = (name, id) => {
       calls.push(`single ${name}`)
 
@@ -217,7 +219,7 @@ test('multiple links batch each target once and run its custom GET and output po
     return operations
   })
   class PersonController extends Controller<typeof NamedResource> {
-    /** Preserve the controller's public display rule during inclusion. */
+    /** Mark each name and record each read to check that inclusion runs the override once per person. */
     override async get(c: RequestContext, id: string) {
       const person = await super.get(c, id)
 

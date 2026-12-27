@@ -47,7 +47,7 @@ test.each([{}, { authorize: async () => false }, { authorize: () => 'yes' as nev
 
 const order = { name: 'First order', reference: '  A123 ', total: 5 }
 
-/** Seed an order through the authorized collection and return its public representation. */
+/** Create an order through its route so later assertions use only fields visible to clients. */
 async function createOrder(app: FineServer, input: unknown = order) {
   const response = await app.request('/orders', { method: 'POST', body: JSON.stringify(input) })
 

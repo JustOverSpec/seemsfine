@@ -18,7 +18,7 @@ test('tenant records retain named resource fields and normalize registered domai
   expect(TenantResource.safeParse({ ...tenant, domain: 'not a host' }).success).toBe(false)
 })
 
-/** Give each Multi deployment a fresh service lifetime and its own records. */
+/** Run each Multi scenario in a fresh process so shared settings and tenant records cannot leak across tests. */
 function runMulti(script: string) {
   runScript(
     `import assert from 'node:assert/strict'

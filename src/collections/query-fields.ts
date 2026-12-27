@@ -4,17 +4,18 @@ import type { ListFilter } from '#datastores'
 
 type JsonSchema = z.core.JSONSchema.BaseSchema
 
-/** The stored type of each field a list can filter and sort by. A Map is safe to search for a name like `__proto__`. */
+/** Describe stored values so query validation can distinguish ISO fields from ordinary strings. */
 export type FieldType = 'string' | 'number' | 'boolean' | NonNullable<ListFilter['format']>
 
+/** Use a map so names such as `__proto__` are looked up as ordinary model fields. */
 export type ComparableFields = ReadonlyMap<string, FieldType>
 
-/** Keep ordinary strings equality-only, even when their contents resemble an ISO date. */
+/** Recognize only declared ISO formats so date-like strings alone cannot enable range filters. */
 export function isTemporal(format: unknown): format is NonNullable<ListFilter['format']> {
   return format === 'date' || format === 'time' || format === 'datetime'
 }
 
-/** The JSON types a schema's output can have, with `unknown` for any part that does not say. */
+/** Collect all possible output types, including unknowns, so one ambiguous branch can rule out a comparison. */
 function jsonTypes({ anyOf, oneOf, type, format }: JsonSchema): string[] {
   const options = anyOf ?? oneOf
 
@@ -30,13 +31,13 @@ function isPlainName(field: string) {
 }
 
 /**
- * Finds the fields a list can filter and sort by: those stored as only text, only numbers or only booleans, or null.
- * This reads every schema a field refers to, so call it once they all exist: Zod remembers a `z.lazy` that failed.
+ * Allow comparisons only when non-null values share a supported type, so filters have one interpretation.
+ * Wait until referenced schemas exist because Zod remembers a failed lazy lookup.
  */
 export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<string>): ComparableFields {
   const fields = new Map<string, FieldType>()
 
-  // Without the app's metadata, which can replace a type, or move it into a definition when it gives an ID.
+  // Ignore application metadata because it can override a type or move it into a named definition.
   const options = { io: 'output', unrepresentable: 'any', metadata: z.registry<z.core.GlobalMeta>() } as const
 
   for (const [field, schema] of Object.entries(model.shape)) {
@@ -45,8 +46,8 @@ export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<st
     try {
       const json = z.toJSONSchema(schema, {
         ...options,
+        /** Restore formats that Zod omits so ISO times and local datetimes support range filters. */
         override({ zodSchema, jsonSchema }) {
-          // Zod omits the JSON Schema format for ISO times and local datetimes.
           if ('format' in zodSchema && isTemporal(zodSchema.format)) jsonSchema.format = zodSchema.format
         },
       })
@@ -60,7 +61,7 @@ export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<st
       else if (types.size && [...types].every((item) => item === 'string' || isTemporal(item)))
         fields.set(field, 'string')
     } catch {
-      // Zod runs the app's default functions here, and one that throws must not stop the other fields from listing.
+      // Skip this field if schema conversion runs a failing default. Other fields can still support queries.
     }
   }
 

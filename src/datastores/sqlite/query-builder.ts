@@ -21,7 +21,7 @@ function buildTimestampExpression(value: string, format: 'date' | 'time' | 'date
     FROM (SELECT ${value} AS stamp))`
 }
 
-/** Use the same owner and filters for the page and its total, with insertion order breaking ties. */
+/** Share the owner and filters so the count matches the page. Break ties by rowid for stable pagination. */
 export function buildListQuery(collection: string, owner: string, page: ListPage) {
   const { filters = [], sort = [] } = page
   const values = [validateIdentifier(collection), owner]

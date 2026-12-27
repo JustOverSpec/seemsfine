@@ -4,7 +4,7 @@ import { ConstraintViolationError } from '#errors'
 import { Relationship } from '../datastore.ts'
 import { buildFieldPath, encodeName, query, quoteSqlText, validateIdentifier } from './sql.ts'
 
-/** Use the same predicate on existing rows and incoming writes. SQLite can coerce numeric IDs to text. */
+/** Require text IDs on existing rows and new writes so SQLite cannot coerce a number into a matching key. */
 function buildInvalidTargetPredicate(rule: Relationship) {
   const path = quoteSqlText(buildFieldPath(rule.field))
   const type = `json_type(NEW.document, ${path})`
@@ -52,7 +52,7 @@ function prepareDeleteGuard(db: Database) {
     END`)
 }
 
-/** Cascade first, then clear every matching nullable link on each remaining record in one write. */
+/** Cascade before clearing nullable links so only surviving records need updates, with one write per record. */
 function buildDeleteTriggers(source: string, prefix: string, rules: readonly Relationship[]) {
   const triggers = []
 
@@ -86,7 +86,7 @@ function buildDeleteTriggers(source: string, prefix: string, rules: readonly Rel
   return triggers
 }
 
-/** Each managed collection owns its outgoing rules, including the triggers that run on its targets. */
+/** Group triggers by source so replacing its rules leaves other collections’ links to the same target intact. */
 function buildRelationshipDefinitions(source: string, input: readonly Relationship[]) {
   const prefix = `fine_links_${encodeName(validateIdentifier(source))}_`
   const { success, data: rules } = Relationship.array().safeParse(input)
@@ -129,7 +129,7 @@ function buildRelationshipDefinitions(source: string, input: readonly Relationsh
   return { source, prefix, checks, triggers, rules }
 }
 
-/** Skip unchanged schemas. Recheck under a single write lock before replacing any relationship rules. */
+/** Skip unchanged rules and recheck changes under a write lock so concurrent installers cannot act on stale rules. */
 export function enforceRelationships(db: Database, collections: ReadonlyMap<string, readonly Relationship[]>) {
   const wanted = Array.from(collections, ([source, rules]) => buildRelationshipDefinitions(source, rules))
 

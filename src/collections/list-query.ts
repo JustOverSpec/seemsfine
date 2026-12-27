@@ -13,7 +13,7 @@ export const Page = z.object({
 
 export type Page = z.infer<typeof Page>
 
-/** Only decimal digits in query strings represent page numbers and sizes. */
+/** Convert only digit strings so page values cannot use exponents or hexadecimal notation. */
 function decimal(value: unknown) {
   return typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
 }
@@ -36,10 +36,10 @@ export const QueryParams = PaginationParams.extend({
 
 export type QueryParams = z.infer<typeof QueryParams>
 
-/** Controller calls may omit any page option while keeping page values numeric. */
+/** Allow partial page options so direct callers can use defaults without accepting URL strings. */
 export type QueryInput = Omit<z.input<typeof QueryParams>, 'page'> & { page?: Partial<Page> }
 
-/** Infer temporal formats from the stored field, never from an untrusted filter. */
+/** Check filters against the stored type so callers cannot force date comparisons on ordinary strings. */
 export function resolveFilter(filter: ListFilter, type: FieldType | undefined) {
   const format = isTemporal(type) ? type : undefined
 
@@ -53,7 +53,7 @@ export function resolveFilter(filter: ListFilter, type: FieldType | undefined) {
   return format ? { ...filter, format } : filter
 }
 
-/** Shorthand equality and explicit equality address the same field and operator. */
+/** Track shorthand and explicit equality under the same key so mixing the two cannot bypass duplicate checks. */
 export function repeatedFilter(seen: Set<string>, { field, operator = 'eq' }: Pick<ListFilter, 'field' | 'operator'>) {
   const key = `${operator}:${field}`
 
@@ -63,7 +63,7 @@ export function repeatedFilter(seen: Set<string>, { field, operator = 'eq' }: Pi
   return false
 }
 
-/** Direct calls can omit defaults, and overrides can change a query before calling super.list(). */
+/** Apply defaults and validate again because direct calls can omit options and overrides can change a parsed query. */
 export function resolveListQuery(input: QueryInput, fields: ComparableFields): QueryParams {
   if (Array.isArray(input?.filters)) {
     const filters = input.filters.map((filter) => {
@@ -89,7 +89,7 @@ export function resolveListQuery(input: QueryInput, fields: ComparableFields): Q
   return result.data
 }
 
-/** Naming each field only once keeps the number of terms within what SQLite accepts. */
+/** Require distinct, queryable sort fields so repeated names cannot inflate the SQLite ORDER BY clause. */
 export function validateSort(sort: ListSort[], fields: ComparableFields) {
   const seen = new Set<string>()
 

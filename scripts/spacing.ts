@@ -10,7 +10,7 @@ const spaceBefore = new Set([
   'JS_DO_WHILE_STATEMENT',
 ])
 
-/** Identifies local and exported variable declarations. */
+/** Recognize exported and ambient variables too, so one spacing rule covers the whole declaration group. */
 function isVariable(statement: AnyJsAstNode | undefined) {
   const declaration = statement?.kind === 'JS_EXPORT' ? statement.exportClause : statement
 
@@ -23,7 +23,7 @@ function isVariable(statement: AnyJsAstNode | undefined) {
 
 export const statementSpacing = defineRule({
   query: ast('JS_STATEMENT_LIST', 'JS_MODULE_ITEM_LIST'),
-  /** Reports missing separators between statements. */
+  /** Check spacing between siblings so a return or loop needs a blank line only after another statement. */
   run(list) {
     const source = list.text
     const statements = list.children()
@@ -39,7 +39,7 @@ export const statementSpacing = defineRule({
 
         const piece = trivia[0]
 
-        // Newlines inside comments do not separate statements.
+        // Count each comment as text so a blank line inside it cannot separate statements.
         spacing += piece.startsWith('/') ? 'x' : piece
         position += piece.length
       }
@@ -61,7 +61,7 @@ export const statementSpacing = defineRule({
 
 export const commentWidth = defineRule({
   query: ast('JS_MODULE', 'JS_SCRIPT'),
-  /** Tracks source columns in token order, including indentation and code before trailing comments. */
+  /** Count indentation and preceding code so the 120-column limit also applies to trailing comments. */
   run(root) {
     const pending: JsAstElement[] = [root]
     let column = 0

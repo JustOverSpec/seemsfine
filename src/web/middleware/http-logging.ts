@@ -5,15 +5,15 @@ import { log } from '#services'
 
 const logging = new WeakSet<Context>()
 
-/** Log the final response status and elapsed milliseconds without recording query strings or bodies. */
+/** Log status and duration by request ID so slow requests can be traced without recording queries or bodies. */
 export const httpLogging: MiddlewareHandler<{ Variables: RequestVariables }> = async (c, next) => {
-  // A mounted Hono app may register the same middleware on the outer request.
+  // Log once per context because a mounted app and its host may both install this middleware.
   if (logging.has(c)) return next()
   logging.add(c)
   const { requestId, elapsedMs } = c.var
 
   await next()
-  // Reading c.res before Hono finalizes the response creates a placeholder with status 200.
+  // Skip unfinished responses because reading c.res early creates a misleading 200 placeholder.
   if (!c.finalized) return
   log.info(
     { requestId, method: c.req.method, path: c.req.path, status: c.res.status, duration: elapsedMs() },

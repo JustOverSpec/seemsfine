@@ -32,7 +32,7 @@ afterEach(async () => {
   await datastore.close()
 })
 
-/** Send a JSON write through the same route a client would use. */
+/** Send JSON through the public route so writes exercise request parsing and controller validation together. */
 function write(path: string, body: unknown, method = 'POST') {
   return app.request(path, { method, body: JSON.stringify(body) })
 }
@@ -45,7 +45,7 @@ test('controllers receive the same optional tenant in Solo and Multi', () => {
 
 test('the selected controller receives the original request context on the configured collection path', async () => {
   class AccountController extends Controller<typeof Account> {
-    /** Use the configured collection and the typed record from the default lookup. */
+    /** Expose request and collection details in headers to verify the override receives the original context. */
     override async get(c: RequestContext, id: string) {
       const user = await super.get(c, id)
 
@@ -80,7 +80,7 @@ test('the selected controller receives the original request context on the confi
 
 test('reusing a controller class keeps writes and reads bound to their own collection', async () => {
   class AccountController extends Controller<typeof Account> {
-    /** Identify the collection that handled each write. */
+    /** Report the bound collection so a controller shared across registrations would be detectable. */
     override async create(c: RequestContext, input: unknown) {
       c.header('X-Collection', this.collection.name)
 
@@ -290,7 +290,7 @@ test('PATCH leaves defaults on untouched fields alone', async () => {
   expect(defaults).toBe(1)
 })
 
-/** Create a record and obtain the ID assigned by the server. */
+/** Parse the created order so later writes can use its server-assigned ID and normalized fields. */
 async function createOrder() {
   const response = await write('/orders', first)
 
@@ -553,7 +553,7 @@ test('controller lists validate programmatic filters and sort fields against the
 
 test('registered GETs still supply resolved queries to existing list overrides', async () => {
   class AccountController extends Controller<typeof Account> {
-    /** Observe the HTTP query before delegating to the base controller. */
+    /** Echo the incoming query to verify that overrides receive defaults before the base controller runs. */
     override async list(c: RequestContext, query: QueryParams) {
       c.header('X-Query', JSON.stringify(query))
 

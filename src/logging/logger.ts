@@ -1,24 +1,24 @@
 import { config, initializeConfig } from '#services'
 
-/** Structured values supplied alongside a log message. */
+/** Keep event properties separate from the message so backends can serialize them as named fields. */
 export type LogFields = Record<string, unknown>
 
 type LogMethod = {
-  /** Logs a message. */
+  /** Log a message with the process instance ID so events can be traced to their source. */
   (message: string): void
 
-  /** Logs a message with structured fields. */
+  /** Log fields alongside the message so consumers can query them without parsing the text. */
   (fields: LogFields, message: string): void
 }
 
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'
 
 /**
- * Each backend initializes its logging library and uses the library's native filtering,
- * formatting and output facilities to write events prepared by FineLogger.
+ * Each backend uses its library’s native filtering and formatting so applications can switch libraries
+ * without changing how they supply messages and structured fields.
  */
 export interface LoggerBackend {
-  /** Apply the backend's native severity threshold and write the normalized event. */
+  /** Apply the native severity threshold so only events at enabled levels reach the destination. */
   log(level: LogLevel, fields: LogFields, message: string): void
 }
 
@@ -36,8 +36,8 @@ function assertDependencyInstalled(name: string) {
 }
 
 /**
- * FineLogger assigns one instance ID per process and prepares structured fields for each log entry.
- * The configured backend handles filtering and output for every call.
+ * Attach one instance ID to every event so logs from successive servers in this process can be correlated.
+ * Delegate filtering and formatting to the selected backend so callers can use the same methods with each library.
  */
 export class FineLogger {
   static #instanceId: string | undefined
@@ -48,7 +48,7 @@ export class FineLogger {
     this.#backend = backend
   }
 
-  /** Prepare the selected backend without starting a server or publishing a shared logger. */
+  /** Prepare a logger for standalone use without starting a server or replacing the shared logger. */
   static async create() {
     initializeConfig()
     const backend = await FineLogger.#createBackend()
@@ -58,7 +58,7 @@ export class FineLogger {
     return new FineLogger(backend)
   }
 
-  /** Load only the selected backend and explain which optional package a caller needs to install. */
+  /** Load just the configured backend so applications can omit the other logging packages. */
   static async #createBackend(): Promise<LoggerBackend> {
     switch (config.serverLogLibrary) {
       case 'pino': {
@@ -97,7 +97,7 @@ export class FineLogger {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return { instanceId }
       const entry: LogFields = { ...value, instanceId }
 
-      // A second top-level serializer could replace the entire event, including trusted metadata.
+      // Remove any remaining top-level serializer so it cannot replace trusted metadata.
       if (typeof entry.toJSON === 'function') delete entry.toJSON
 
       return entry

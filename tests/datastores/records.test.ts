@@ -192,7 +192,7 @@ test('replacement compares the complete expected record within the selected owne
   expect(await blue.update('notes', next, original)).toBe(true)
   expect(await blue.update('notes', original, original)).toBe(false)
   await expect(blue.update('notes', { ...next, tenantId: 'green' }, next)).rejects.toBeInstanceOf(InputValidationError)
-  // @ts-expect-error Updates must supply the expected record even from JavaScript.
+  // @ts-expect-error Omit the expected record to check that JavaScript cannot bypass stale-write protection.
   await expect(blue.update('notes', original)).rejects.toBeInstanceOf(InputValidationError)
   expect(await blue.get('notes', 'a')).toEqual(next)
 })
@@ -451,7 +451,7 @@ test('invalid uniqueness options never replace an active rule', async () => {
     [{ fields: ['title', 'title'] }],
     [{ fields: [] }],
   ]) {
-    // @ts-expect-error JavaScript callers can supply invalid declarations.
+    // @ts-expect-error Pass invalid JavaScript input to check that existing uniqueness rules survive rejection.
     await expect(store.enforceUnique('notes', invalid)).rejects.toBeInstanceOf(TypeError)
   }
 

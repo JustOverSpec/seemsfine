@@ -21,6 +21,6 @@ test('field and compound constraints accompany existing schema metadata', () => 
 })
 
 test('a misspelled constraint does not compile', () => {
-  // @ts-expect-error The constraint is named unique.
+  // @ts-expect-error Misspell unique to verify that TypeScript rejects unrecognized constraint names.
   z.string().meta({ constraints: { uniqe: true } })
 })

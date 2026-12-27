@@ -30,7 +30,7 @@ test('missing routes identify the method and path without the query', async () =
   })
 })
 
-/** Trigger an exception through Hono's normal request dispatch. */
+/** Throw from a route so the test sees the error response Hono actually sends to clients. */
 async function requestFailure(error: Error) {
   const app = new FineServer()
 
@@ -286,7 +286,7 @@ test('applications can replace both default handlers', async () => {
   expect(await (await app.request('/missing')).text()).toBe('custom missing')
 })
 
-/** Reopen the cached example for each request and release it after the test. */
+/** Reopen the cached example because importing it again does not restart a server closed by a previous test. */
 async function postUser(body: string) {
   const { default: example } = await import('../../examples/02-error-handling.ts')
 

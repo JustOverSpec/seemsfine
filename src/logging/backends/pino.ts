@@ -5,7 +5,7 @@ import type pinoPretty from 'pino-pretty'
 import type { LogFields, LoggerBackend, LogLevel } from '../logger.ts'
 import { config } from '#services'
 
-/** Keep a Pino destination and its native severity filter together. */
+/** Use one configured Pino logger so JSON and pretty output honor the same severity threshold. */
 export default class PinoBackend implements LoggerBackend {
   readonly #logger: pino.Logger
 
@@ -13,7 +13,7 @@ export default class PinoBackend implements LoggerBackend {
   constructor() {
     const options = { level: config.serverLogLevel, base: null }
 
-    // Load the optional CommonJS formatter only for pretty output.
+    // Load the formatter on demand so JSON logging works without pino-pretty installed.
     if (config.serverLogFormat === 'pretty') {
       const pretty: typeof pinoPretty = require('pino-pretty')
 
@@ -23,7 +23,7 @@ export default class PinoBackend implements LoggerBackend {
     }
   }
 
-  /** Preserve Pino's native filtering and structured error serialization. */
+  /** Pass fields directly to Pino so it can serialize errors and apply its native level filter. */
   log(level: LogLevel, fields: LogFields, message: string) {
     // Pino writes its severity before the fields, so a second level would mask it in JSON.
     delete fields.level

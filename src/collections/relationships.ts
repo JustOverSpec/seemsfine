@@ -4,7 +4,7 @@ import type { Relationship } from '#datastores'
 import type { CollectionOptions, Reference } from './collection.ts'
 import { Collection, isName, managedFields } from './collection.ts'
 
-/** Validate references before configuring storage and expose only links backed by visible fields. */
+/** Send all links to storage for integrity checks, but omit hidden keys from inclusion to prevent disclosure. */
 export async function resolveRelationships(
   source: Collection,
   parentOptions: CollectionOptions['parent'],
@@ -15,7 +15,7 @@ export async function resolveRelationships(
 
   source.inclusions.clear()
 
-  /** A reference must point to the actual registered instance, even if another collection shares its name. */
+  /** Check target identity so a different collection with the same name cannot stand in for the registered one. */
   const resolve = async (field: string, reference: Reference, parent: boolean) => {
     const options = reference instanceof Collection ? { collection: reference } : reference
     const { collection: target, onDelete = 'restrict' } = options ?? {}
@@ -41,7 +41,7 @@ export async function resolveRelationships(
     if (!(schema instanceof z.ZodUUID || (schema instanceof z.ZodString && schema.format === 'uuid')))
       throw new TypeError(`${message}: expected a UUID`)
 
-    // z.uuid() stores its version on the schema, while z.string().uuid() adds a UUID check.
+    // Check both the schema and its checks because either can require a UUID version incompatible with generated IDs.
     for (const check of [schema, ...(schema.def.checks ?? [])]) {
       if (check instanceof z.ZodUUID && check._zod.def.version && check._zod.def.version !== 'v4')
         throw new TypeError(`${message}: managed IDs are UUID version 4`)
@@ -74,12 +74,12 @@ export async function resolveRelationships(
   return rules
 }
 
-/** Check the entire graph before sending any constraint changes to the datastore. */
+/** Validate the full graph first so one invalid link cannot leave the datastore partially configured. */
 export async function resolveGraph(collections: ReadonlyMap<string, Collection>) {
   const graph = new Map<string, Relationship[]>()
   const visiting = new Set<string>()
 
-  /** Complete shared dependencies once and reject any edge back to the current path. */
+  /** Track the active path separately from completed collections so shared targets do not look like cycles. */
   const visit = async (collection: Collection): Promise<void> => {
     const { name } = collection
 

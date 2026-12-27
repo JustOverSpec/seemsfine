@@ -16,7 +16,7 @@ export function requireTenantId(c: RequestContext) {
   return tenant.id
 }
 
-/** Require one nonreserved label beneath the deployment for both registration and lookup. */
+/** Apply the same hostname rules at registration and lookup so tenants cannot claim reserved hosts. */
 export function isTenantDomain(hostname: string) {
   const separator = hostname.indexOf('.')
   const label = hostname.slice(0, separator)
@@ -29,7 +29,7 @@ export function isTenantDomain(hostname: string) {
   )
 }
 
-/** Keep deployment management separate from tenant application hosts. */
+/** Distinguish the deployment host from registered tenant hosts so only tenant requests carry an owner. */
 export function domain(): MiddlewareHandler<ServerEnv> {
   return async (c, next) => {
     const url = URL.parse(c.req.url)

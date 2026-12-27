@@ -8,7 +8,7 @@ export const ResourceResponse = z.object({
 
 export type ResourceResponse = z.infer<typeof ResourceResponse>
 
-// A second slash or backslash can turn a path into a link to another host.
+// Reject leading double slashes and backslashes so pagination links cannot point to another host.
 const link = z.string().regex(/^\/(?!\/)[^\\\s]*$/)
 
 export const ResponseLinks = z.object({
@@ -55,12 +55,12 @@ export const ErrorResponse = z.object({
 
 export type ErrorResponse = z.infer<typeof ErrorResponse>
 
-/** Describes a page by its position among all the records, and links to the pages around it. */
+/** Include page counts and navigation links so clients can traverse results without calculating offsets. */
 function describePage(url: URL, page: Page, totalItems: number) {
   const totalPages = Math.ceil(totalItems / page.size)
   const hasNextPage = page.number < totalPages
 
-  // A page past the end leads back to the last one that exists.
+  // Cap the previous page at the last result page so clients can recover from an out-of-range request.
   const prev = Math.min(page.number - 1, totalPages)
   const hasPrevPage = prev > 0
 
@@ -93,7 +93,7 @@ export function selectFields(record: ResourceResponse['data'], fields: ReadonlyS
   return Object.fromEntries(Object.entries(record).filter(([key]) => fields.has(key)))
 }
 
-/** Wrap the stored output without running the application's transforms again. */
+/** Wrap validated output directly so application transforms cannot change the same value twice. */
 export function resourceResponse(data: ResourceResponse['data']): ResourceResponse {
   return { data }
 }
