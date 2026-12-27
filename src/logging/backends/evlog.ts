@@ -1,10 +1,10 @@
 import { initLogger, log } from 'evlog'
 
+import type { LoggerBackend } from '../logger.ts'
 import { config } from '#services'
-import { loggerMethods } from '../logger.ts'
 
 /** Evlog configuration is process-wide, so initialize it only for the selected backend. */
-export function createEvlogLogger(instanceId: string) {
+export function createEvlogBackend(): LoggerBackend {
   const level = config.serverLogLevel
 
   initLogger({
@@ -15,10 +15,10 @@ export function createEvlogLogger(instanceId: string) {
     sampling: { rates: { trace: level === 'trace' ? 100 : 0 } },
   })
 
-  return loggerMethods((level) => (fields, message?: string) => {
-    // Use the object form so messages are literal and fields stay structured.
-    const event = typeof fields === 'string' ? { message: fields } : { ...fields, message }
-
-    log[level]({ ...event, instanceId, level })
-  })
+  return {
+    /** Use the object form so messages are literal and fields stay structured. */
+    write(level, fields, message) {
+      log[level]({ ...fields, message, level })
+    },
+  }
 }

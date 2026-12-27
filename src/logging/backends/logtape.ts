@@ -1,10 +1,10 @@
 import { getAnsiColorFormatter, getConsoleSink, getJsonLinesFormatter, withFilter } from '@logtape/logtape'
 
+import type { LoggerBackend } from '../logger.ts'
 import { config } from '#services'
-import { loggerMethods } from '../logger.ts'
 
 /** Format records locally to avoid replacing the application's global LogTape configuration. */
-export function createLogTapeLogger(instanceId: string) {
+export function createLogTapeBackend(): LoggerBackend {
   const { serverLogFormat, serverLogLevel } = config
   const pretty = serverLogFormat === 'pretty'
   const threshold = serverLogLevel === 'warn' ? 'warning' : serverLogLevel
@@ -14,18 +14,17 @@ export function createLogTapeLogger(instanceId: string) {
   })
   const sink = withFilter(output, threshold === 'silent' ? null : threshold)
 
-  return loggerMethods((level) => (fields, message: string = '') => {
-    // Keep the message literal even when it contains LogTape template markers.
-    const text = typeof fields === 'string' ? fields : message
-    const properties = typeof fields === 'string' ? { instanceId } : { ...fields, instanceId }
-
-    sink({
-      category: ['seemsfine'],
-      level: level === 'warn' ? 'warning' : level,
-      timestamp: Date.now(),
-      rawMessage: text,
-      message: pretty ? [`${text} `, properties, ''] : [text],
-      properties,
-    })
-  })
+  return {
+    /** Preserve literal template markers and include properties in pretty output. */
+    write(level, properties, message) {
+      sink({
+        category: ['seemsfine'],
+        level: level === 'warn' ? 'warning' : level,
+        timestamp: Date.now(),
+        rawMessage: message,
+        message: pretty ? [`${message} `, properties, ''] : [message],
+        properties,
+      })
+    },
+  }
 }

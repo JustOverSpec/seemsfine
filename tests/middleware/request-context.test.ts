@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Hono } from 'hono'
 
+import { FineLogger } from '#logging'
 import { requestContext } from '#middleware'
 import { initializeLogger, logger } from '#services'
 
@@ -91,4 +92,36 @@ test('overlapping requests bind only their own metadata to both logging signatur
     { fields: { method: 'POST', path: '/second', requestId: 'second' }, message: 'second' },
     { fields: { method: 'POST', path: '/first', requestId: 'first', order: 1 }, message: 'first' },
   ])
+})
+
+test('request middleware supplies FineLogger instances for framework loggers', async () => {
+  const app = new Hono().use(requestContext(logger)).get('/', (c) => c.json(c.var.logger instanceof FineLogger))
+  const response = await app.request('/')
+
+  expect(await response.json()).toBe(true)
+})
+
+test('a supplied logger cannot mutate the request fields of later messages', async () => {
+  const ids: unknown[] = []
+  const app = new Hono()
+    .use(
+      requestContext({
+        ...logger,
+        /** Simulate a logger that enriches the supplied fields in place. */
+        info(fields) {
+          if (typeof fields === 'string') throw new Error('Missing request fields')
+          ids.push(fields.requestId)
+          fields.requestId = 'changed'
+        },
+      }),
+    )
+    .get('/', (c) => {
+      c.var.logger.info('first')
+      c.var.logger.info('second')
+
+      return c.body(null, 204)
+    })
+
+  await app.request('/', { headers: { 'x-request-id': 'original' } })
+  expect(ids).toEqual(['original', 'original'])
 })

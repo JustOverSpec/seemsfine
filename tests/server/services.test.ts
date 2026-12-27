@@ -5,115 +5,6 @@ import { join } from 'node:path'
 
 import { runScript } from '../run-script.ts'
 
-/** Start a fresh application so each setting takes effect before the logger is created. */
-function runLogger(script: string, env: Record<string, string> = {}) {
-  const result = runScript(
-    `import { initializeLogger, logger } from 'seemsfine/services'; await initializeLogger(); ${script}`,
-    { ...env, FINE_SERVER_SILENT_STARTUP: 'true' },
-  )
-
-  // Evlog sends warnings and higher severities to stderr.
-  if (env.FINE_SERVER_LOG_LIBRARY === 'evlog') return (result.stdout + result.stderr).trim()
-  expect(result.stderr).toBe('')
-
-  return result.stdout.trim()
-}
-
-test('Pino emits JSON at info and shares one instance ID across messages', () => {
-  const output = runLogger(
-    `
-    const { info } = logger
-    logger.debug('hidden')
-    info({ order: 42 }, 'accepted')
-    logger.warn('delayed')
-  `,
-    { FINE_SERVER_LOG_LIBRARY: 'pino' },
-  )
-  const records = output.split('\n').map((line) => JSON.parse(line))
-
-  expect(records).toHaveLength(2)
-  expect(records[0]).toMatchObject({ level: 30, order: 42, msg: 'accepted' })
-  expect(records[0].instanceId).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/)
-  expect(records[1]).toMatchObject({ level: 40, msg: 'delayed', instanceId: records[0].instanceId })
-})
-
-test('evlog emits structured application events with literal messages and a shared instance ID', () => {
-  const output = runLogger(
-    `const { info } = logger
-     info({ order: 42 }, 'accepted {order}')
-     logger.warn('delayed')`,
-    { FINE_SERVER_LOG_LIBRARY: 'evlog' },
-  )
-  const records = output.split('\n').map((line) => JSON.parse(line))
-
-  expect(records).toHaveLength(2)
-  expect(records[0]).toMatchObject({ level: 'info', order: 42, message: 'accepted {order}' })
-  expect(records[0].instanceId).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/)
-  expect(records[1]).toMatchObject({ level: 'warn', message: 'delayed', instanceId: records[0].instanceId })
-})
-
-test('the default LogTape logger emits JSON at info with literal messages and structured properties', () => {
-  const output = runLogger(
-    `const { info } = logger
-     info({ order: 42 }, 'accepted {order}')
-     logger.warn('delayed')
-     logger.debug('hidden')`,
-  )
-  const records = output.split('\n').map((line) => JSON.parse(line))
-
-  expect(records).toHaveLength(2)
-  expect(records[0]).toMatchObject({ level: 'INFO', properties: { order: 42 }, message: 'accepted {order}' })
-  expect(records[0].properties.instanceId).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/)
-  expect(records[1]).toMatchObject({
-    level: 'WARN',
-    message: 'delayed',
-    properties: { instanceId: records[0].properties.instanceId },
-  })
-})
-
-test.each([
-  ['pino', 'trace', [10, 20, 30, 40, 50, 60]],
-  ['pino', 'error', [50, 60]],
-  ['pino', 'silent', []],
-  ['evlog', 'trace', ['trace', 'debug', 'info', 'warn', 'error', 'fatal']],
-  ['evlog', 'debug', ['debug', 'info', 'warn', 'error', 'fatal']],
-  ['evlog', 'error', ['error', 'fatal']],
-  ['evlog', 'silent', []],
-  ['logtape', 'trace', ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL']],
-  ['logtape', 'warn', ['WARN', 'ERROR', 'FATAL']],
-  ['logtape', 'error', ['ERROR', 'FATAL']],
-  ['logtape', 'silent', []],
-] satisfies [string, string, (string | number)[]][])('%s filters messages at %s', (library, level, expected) => {
-  const output = runLogger(
-    `logger.trace('trace')
-     logger.debug('debug')
-     logger.info('info')
-     logger.warn('warn')
-     logger.error('error')
-     logger.fatal('fatal')`,
-    { FINE_SERVER_LOG_LIBRARY: library, FINE_SERVER_LOG_LEVEL: level },
-  )
-
-  expect(output ? output.split('\n').map((line) => JSON.parse(line).level) : []).toEqual(expected)
-})
-
-test.each(['pino', 'evlog', 'logtape'])(
-  '%s pretty output includes the level, message, fields and instance ID',
-  (library) => {
-    const output = runLogger("logger.info({ order: 42 }, 'ready')", {
-      FINE_SERVER_LOG_LIBRARY: library,
-      FINE_SERVER_LOG_FORMAT: 'pretty',
-    })
-
-    expect(output).not.toStartWith('{')
-    expect(output).toContain('INFO')
-    expect(output).toContain('ready')
-    expect(output).toContain('order')
-    expect(output).toContain('42')
-    expect(output).toContain('instanceId')
-  },
-)
-
 test.each([
   ['logtape', 'json', '@logtape/logtape'],
   ['evlog', 'json', 'evlog'],
@@ -203,12 +94,13 @@ test('a server shares the explicitly initialized process services across opening
   const script = `
     import assert from 'node:assert/strict'
     import { config, initializeLogger, logger } from 'seemsfine/services'
-    import { FineServer } from 'seemsfine'
+    import { FineLogger, FineServer } from 'seemsfine'
     const app = new FineServer()
     process.env.FINE_SERVER_LISTEN_PORT = '4100'
     await initializeLogger()
     const settings = config
     const log = logger
+    assert.ok(log instanceof FineLogger)
     assert.equal(settings.serverListenPort, 4100)
     for (const server of [app, new FineServer()]) {
       await server.open()

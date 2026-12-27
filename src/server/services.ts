@@ -1,5 +1,5 @@
 import type { FineConfig } from '../config/config.ts'
-import type { Logger } from '../logging/logger.ts'
+import { FineLogger } from '#logging'
 import { loadConfig } from '../config/config.ts'
 import { unavailableService } from './active-server.ts'
 
@@ -16,15 +16,12 @@ export function initializeConfig() {
   if (config === pendingConfig) config = loadConfig()
 }
 
-export let logger = unavailableService<Logger>('Await initializeLogger() or app.open() before using the logger')
+export let logger = unavailableService<FineLogger>('Await initializeLogger() or app.open() before using the logger')
 let initialization: Promise<void> | undefined
 
 /** Report logging only after the selected backend is available. */
 async function loadLogger() {
-  initializeConfig()
-  // Logging providers read settings through #services, so load the factory only when the logger is requested.
-  const { createLogger } = await import('#logging')
-  const configured = await createLogger()
+  const configured = await FineLogger.create()
 
   if (!config.serverSilentStartup) console.error('📝 logging configured')
 

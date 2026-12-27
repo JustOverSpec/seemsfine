@@ -5,8 +5,8 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
 import type { Datastore, Relationship } from '#datastores'
+import type { FineLogger } from '#logging'
 import type { RequestContext, ServerEnv } from '#middleware'
-import type { Logger } from '../logging/logger.ts'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
 import { enforceUniqueConstraints } from '#datastores/constraints'
@@ -45,7 +45,7 @@ type ServerOptions = ConstructorParameters<typeof Hono>[0] & {
 }
 
 type ServerServices = {
-  logger: Logger
+  logger: FineLogger
   datastore: Datastore
   middleware: MiddlewareHandler
 }
