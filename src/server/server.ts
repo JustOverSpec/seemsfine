@@ -5,14 +5,14 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
 import type { Datastore, Relationship } from '#datastores'
-import type { Domain, DomainResolver, RequestContext, ServerEnv } from '#middleware'
+import type { RequestContext, ServerEnv } from '#middleware'
 import type { Logger } from '../logging/logger.ts'
-import type { Collection } from './collection.ts'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
 import { enforceUniqueConstraints } from '#datastores/constraints'
-import { ConfigurationError, OutputValidationError } from '#errors'
+import { OutputValidationError } from '#errors'
 import { domain, requestContext } from '#middleware'
+import { TenantResource } from '#models'
 import { getConfig, getDatastore, getLogger } from '#services'
 import {
   handleError,
@@ -24,21 +24,24 @@ import {
   resourceResponse,
   serviceUnavailable,
 } from '#web'
+import { DeploymentController } from '../controllers/deployment-controller.ts'
+import { isTenantDomain } from '../middleware/domain.ts'
 import { claimServer, releaseServer } from './active-server.ts'
+import { Collection } from './collection.ts'
 import { Inclusion } from './inclusion.ts'
 
 export type CollectionAction = 'list' | 'create' | 'read' | 'update' | 'delete'
 
-export type RegistrationOptions<D extends Domain = Domain> = {
+export type RegistrationOptions = {
   /** Only an explicit true permits the action. The policy runs before reading the body, query or record. */
-  authorize?: (c: RequestContext<D>, action: CollectionAction) => boolean | Promise<boolean>
+  authorize?: (c: RequestContext, action: CollectionAction) => boolean | Promise<boolean>
 }
 
-type ServerOptions<D extends Domain> = ConstructorParameters<typeof Hono>[0] & {
+type ServerOptions = ConstructorParameters<typeof Hono>[0] & {
   /** Supply a connection that the caller will close. Otherwise the server opens its own. */
   datastore?: Datastore
-  /** Look up the registered domain for each Multi request. */
-  resolveDomain?: DomainResolver<D>
+  /** Authorize built-in management before application routes and middleware run. */
+  authorizeTenants?: RegistrationOptions['authorize']
 }
 
 type ServerServices = {
@@ -47,21 +50,25 @@ type ServerServices = {
   middleware: MiddlewareHandler
 }
 
-export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
+const tenants = new Collection({
+  name: 'tenants',
+  schema: TenantResource.refine((tenant) => isTenantDomain(tenant.domain), { path: ['domain'] }),
+  controller: DeploymentController,
+})
+
+export class FineServer extends Hono<ServerEnv> {
   readonly config = getConfig()
   readonly #supplied?: Datastore
-  readonly #resolveDomain?: DomainResolver<D>
-  readonly #inclusion = new Inclusion<D>()
+  readonly #inclusion = new Inclusion()
   readonly #collections = new Map<string, Collection>()
   #servicesReady?: ServerServices
   #opening?: Promise<ServerServices>
   #closing?: Promise<void>
 
   /** Install the readiness check before any application middleware or routes. */
-  constructor({ datastore, resolveDomain, ...options }: ServerOptions<D> = {}) {
+  constructor({ datastore, authorizeTenants, ...options }: ServerOptions = {}) {
     super(options)
     this.#supplied = datastore
-    this.#resolveDomain = resolveDomain
     this.onError(handleError)
     this.notFound(handleNotFound)
     this.use(async (c, next) => {
@@ -77,14 +84,43 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
 
       return services.middleware(c, next)
     })
+
+    const management = this.#collectionHandlers(tenants, authorizeTenants)
+
+    this.use('/tenants', async (c, next) => {
+      if (this.config.deploymentMode === 'SOLO') return next()
+      if (c.var.tenant) return c.notFound()
+      if (c.req.method === 'POST') return management.create(c)
+      if (c.req.method === 'GET' || c.req.method === 'HEAD') return management.list(c)
+
+      return c.notFound()
+    })
+    this.use('/tenant', async (c, next) => {
+      if (this.config.deploymentMode === 'SOLO') return next()
+      const tenant = c.var.tenant
+
+      if (!tenant) return c.notFound()
+      if (c.req.method === 'GET' || c.req.method === 'HEAD') return management.read(c, tenant.id)
+      if (c.req.method === 'PATCH') return management.update(c, tenant.id)
+      if (c.req.method === 'DELETE') return management.delete(c, tenant.id)
+
+      return c.notFound()
+    })
+    this.use(async (c, next) => {
+      if (this.config.deploymentMode === 'MULTI' && !c.var.tenant) return c.notFound()
+
+      return next()
+    })
   }
 
   /** Mount the collection's routes and retain its identity for relationship checks at startup. */
-  register(collection: Collection, { authorize }: RegistrationOptions<D> = {}): void {
+  register(collection: Collection, { authorize }: RegistrationOptions = {}): void {
     if (this.#opening || this.#closing) throw new Error('Register collections before calling app.open()')
-    const { name, path, controller } = collection
+    const { name, path } = collection
     const item = `${path}/:id` as const
 
+    // The same database may serve either mode. An application must never replace the tenant index.
+    if (name === tenants.name) throw new TypeError('Collection tenants is reserved')
     if (this.#collections.has(name)) throw new TypeError(`Collection ${name} is already registered`)
 
     // Both list and item paths must be distinct. A parameter can match any literal or another parameter.
@@ -105,14 +141,29 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       }
     }
 
+    const handlers = this.#collectionHandlers(collection, authorize)
+
+    this.post(path, handlers.create)
+    this.get(path, handlers.list)
+    this.get(item, (c) => handlers.read(c, c.req.param('id')))
+    this.patch(item, (c) => handlers.update(c, c.req.param('id')))
+    this.delete(item, (c) => handlers.delete(c, c.req.param('id')))
+    this.#collections.set(name, collection)
+    this.#inclusion.policies.set(collection, authorize)
+  }
+
+  /** Share the HTTP contract across ordinary collections and the host-addressed tenant resource. */
+  #collectionHandlers(collection: Collection, authorize: RegistrationOptions['authorize']) {
+    const { controller } = collection
+
     /** Reject unapproved actions and missing tenant ownership before processing any input. */
-    async function authorized(c: RequestContext<D>, action: CollectionAction) {
+    async function authorized(c: RequestContext, action: CollectionAction) {
       if ((await authorize?.(c, action)) !== true) throw new HTTPException(403)
-      Controller.resolveTenantScope(c)
+      if (collection !== tenants) Controller.resolveTenantScope(c)
     }
 
     /** Pass only declared ancestor IDs so unrelated route parameters never affect record access. */
-    function parentIds(c: RequestContext<D>) {
+    function parentIds(c: RequestContext) {
       const parents: Record<string, string> = {}
       let child = collection
 
@@ -127,57 +178,62 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
       return parents
     }
 
-    this.post(path, async (c) => {
-      await authorized(c, 'create')
-      const body = await parseJson(c, z.unknown())
-      const data = await controller.create(c, body, parentIds(c))
+    return {
+      /** Create a validated record with framework-managed fields. */
+      create: async (c: RequestContext) => {
+        await authorized(c, 'create')
+        const body = await parseJson(c, z.unknown())
+        const data = await controller.create(c, body, parentIds(c))
 
-      return c.json(resourceResponse(await Controller.validateOutput(collection, data)), 201)
-    })
+        return c.json(resourceResponse(await Controller.validateOutput(collection, data)), 201)
+      },
 
-    this.get(path, async (c) => {
-      await authorized(c, 'list')
-      const url = new URL(c.req.url)
+      /** Apply filters and selection before returning a page of records. */
+      list: async (c: RequestContext) => {
+        await authorized(c, 'list')
+        const url = new URL(c.req.url)
 
-      const query = readListQuery(url.searchParams, collection.comparableFields)
-      const selection = readSelection(url.searchParams, collection)
-      const result = await controller.list(c, query, parentIds(c))
+        const query = readListQuery(url.searchParams, collection.comparableFields)
+        const selection = readSelection(url.searchParams, collection)
+        const result = await controller.list(c, query, parentIds(c))
 
-      const outputs = await Promise.all(result.records.map((record) => Controller.validateOutput(collection, record)))
-      const records = await this.#inclusion.expand(this, c, selection, outputs)
+        const outputs = await Promise.all(result.records.map((record) => Controller.validateOutput(collection, record)))
+        const records = await this.#inclusion.expand(this, c, selection, outputs)
 
-      return c.json(listResponse(url, query.page, { records, total: result.total }))
-    })
+        return c.json(listResponse(url, query.page, { records, total: result.total }))
+      },
 
-    this.get(item, async (c) => {
-      await authorized(c, 'read')
-      const selection = readSelection(new URL(c.req.url).searchParams, collection)
-      const data = await this.#inclusion.get(c, collection, c.req.param('id'), parentIds(c))
+      /** Validate and project the authorized record. */
+      read: async (c: RequestContext, id: string) => {
+        await authorized(c, 'read')
+        const selection = readSelection(new URL(c.req.url).searchParams, collection)
+        const data = await this.#inclusion.get(c, collection, id, parentIds(c))
 
-      const output = await Controller.validateOutput(collection, data)
-      const [record] = await this.#inclusion.expand(this, c, selection, [output])
+        const output = await Controller.validateOutput(collection, data)
+        const [record] = await this.#inclusion.expand(this, c, selection, [output])
 
-      if (!record) throw new OutputValidationError()
+        if (!record) throw new OutputValidationError()
 
-      return c.json(resourceResponse(record))
-    })
+        return c.json(resourceResponse(record))
+      },
 
-    this.patch(item, async (c) => {
-      await authorized(c, 'update')
-      const body = await parseJson(c, z.unknown())
-      const data = await controller.update(c, c.req.param('id'), body, parentIds(c))
+      /** Check write permission before reading a partial update. */
+      update: async (c: RequestContext, id: string) => {
+        await authorized(c, 'update')
+        const body = await parseJson(c, z.unknown())
+        const data = await controller.update(c, id, body, parentIds(c))
 
-      return c.json(resourceResponse(await Controller.validateOutput(collection, data)))
-    })
+        return c.json(resourceResponse(await Controller.validateOutput(collection, data)))
+      },
 
-    this.delete(item, async (c) => {
-      await authorized(c, 'delete')
-      await controller.delete(c, c.req.param('id'), parentIds(c))
+      /** Verify permission before removing this record. */
+      delete: async (c: RequestContext, id: string) => {
+        await authorized(c, 'delete')
+        await controller.delete(c, id, parentIds(c))
 
-      return c.body(null, 204)
-    })
-    this.#collections.set(name, collection)
-    this.#inclusion.policies.set(collection, authorize)
+        return c.body(null, 204)
+      },
+    }
   }
 
   /** Read the configured listen address when the runtime needs it. */
@@ -261,13 +317,15 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
 
     const multi = this.config.deploymentMode === 'MULTI'
 
-    if (multi && typeof this.#resolveDomain !== 'function') {
-      throw new ConfigurationError(500, 'MULTI requires resolveDomain')
+    if (multi) {
+      for (const { path } of this.#collections.values()) {
+        if (path === '/tenant' || path === '/tenants') throw new TypeError(`Collection path ${path} is reserved`)
+      }
     }
 
     const logger = await getLogger()
     const context = requestContext(logger)
-    const middleware = multi && this.#resolveDomain ? every(context, domain(this.#resolveDomain)) : context
+    const middleware = multi ? every(context, domain()) : context
     const datastore = this.#supplied ?? (await openDatastore())
 
     try {
@@ -277,6 +335,7 @@ export class FineServer<D extends Domain = Domain> extends Hono<ServerEnv<D>> {
         throw new TypeError('The datastore cannot enforce relationships')
       }
 
+      if (multi) await enforceUniqueConstraints(datastore, new Map([[tenants.name, tenants]]))
       await enforceUniqueConstraints(datastore, this.#collections)
       if (relationships.size) await datastore.enforceRelationships?.(relationships)
     } catch (error) {

@@ -124,11 +124,7 @@ test('Multi resolves references within the request tenant regardless of registra
     import { z } from 'zod'
     import { Collection, FineServer } from 'seemsfine'
     import { Resource } from 'seemsfine/models'
-    let changeOwner = false
-    let calls = 0
-    const app = new FineServer({
-      resolveDomain: hostname => ({ hostname, tenantId: changeOwner && ++calls === 2 ? 'green' : hostname.split('.')[0] }),
-    })
+    const app = new FineServer({ authorizeTenants: () => true })
     const customers = new Collection({ name: 'customers', schema: Resource })
     const bookings = new Collection({
       name: 'bookings',
@@ -138,10 +134,28 @@ test('Multi resolves references within the request tenant regardless of registra
     const allow = { authorize: () => true }
     const post = (path, body) => app.request('http://' + path, { method: 'POST', body: JSON.stringify(body) })
 
-    app.register(bookings, allow)
+    app.register(bookings, {
+      authorize: async (c, action) => {
+        // Reassign the hostname after resolving the source tenant but before the included GET resolves it again.
+        if (action === 'list' && c.req.header('Reassign')) {
+          const moved = await app.request('http://blue.seemsfine.localhost/tenant', {
+            method: 'PATCH', body: JSON.stringify({ domain: 'moved.seemsfine.localhost' })
+          })
+          assert.equal(moved.status, 200)
+          assert.equal((await post('deployment.seemsfine.localhost/tenants', {
+            name: 'Replacement', domain: 'blue.seemsfine.localhost'
+          })).status, 201)
+        }
+        return true
+      },
+    })
     app.register(customers, allow)
     await app.open()
     try {
+      for (const name of ['blue', 'green']) {
+        const created = await post('deployment.seemsfine.localhost/tenants', { name, domain: name + '.seemsfine.localhost' })
+        assert.equal(created.status, 201)
+      }
       const { data } = await (await post('blue.seemsfine.localhost/customers', {})).json()
       const booking = { customerId: data.id }
 
@@ -152,12 +166,13 @@ test('Multi resolves references within the request tenant regardless of registra
 
       assert.deepEqual((await blue.json()).data[0].customer, data)
       assert.deepEqual((await green.json()).data, [])
-      changeOwner = true
-      const denied = await app.request('http://blue.seemsfine.localhost/bookings?include=customer')
+      const denied = await app.request('http://blue.seemsfine.localhost/bookings?include=customer', {
+        headers: { Reassign: 'true' },
+      })
 
       assert.equal(denied.status, 403)
       assert.equal((await denied.text()).includes(data.id), false)
-      const deleted = await app.request('http://blue.seemsfine.localhost/customers/' + data.id, { method: 'DELETE' })
+      const deleted = await app.request('http://moved.seemsfine.localhost/customers/' + data.id, { method: 'DELETE' })
 
       assert.equal(deleted.status, 409)
     } finally {

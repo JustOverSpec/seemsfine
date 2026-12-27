@@ -64,20 +64,22 @@ test('a supplied datastore remains open for its owner', async () => {
 test.each(['SOLO', 'MULTI'])('%s opens the configured path only when needed', (mode) => {
   const script = `
     import assert from 'node:assert/strict'
-    import { ConfigurationError, ConnectionError, FineServer } from 'seemsfine'
+    import { ConnectionError, FineServer } from 'seemsfine'
     import { createSqliteDatastore } from 'seemsfine/datastores'
-    const resolveDomain = hostname => ({ hostname })
-    if (process.env.FINE_DEPLOYMENT_MODE === 'MULTI') {
-      await assert.rejects(new FineServer().open(), ConfigurationError)
-    }
-    await assert.rejects(new FineServer({ resolveDomain }).open(), ConnectionError)
+    await assert.rejects(new FineServer().open(), ConnectionError)
     const datastore = createSqliteDatastore(':memory:')
-    const app = new FineServer({ datastore, resolveDomain })
+    const app = new FineServer({ datastore, authorizeTenants: () => true })
     app.get('/', async c => {
       await app.datastore.ping()
-      return c.text(c.var.domain?.hostname ?? 'solo')
+      return c.text(c.var.tenant?.domain ?? 'solo')
     })
     await app.open()
+    if (process.env.FINE_DEPLOYMENT_MODE === 'MULTI') {
+      const created = await app.request('http://deployment.seemsfine.localhost/tenants', {
+        method: 'POST', body: JSON.stringify({ name: 'Blue', domain: 'blue.seemsfine.localhost' })
+      })
+      assert.equal(created.status, 201)
+    }
     const response = await app.request('http://blue.seemsfine.localhost/')
     console.log(await response.text())
     await app.close()

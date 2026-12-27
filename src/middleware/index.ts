@@ -1,4 +1,3 @@
-export type { Domain, Domain as FineDomain, DomainResolver, DomainResolver as FineDomainResolver } from './domain.ts'
 export type {
   RequestContext,
   RequestVariables as FineRequestVariables,

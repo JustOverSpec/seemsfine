@@ -227,6 +227,28 @@ Use the same name in `include` and `fields[...]`, including any `as` override. O
 
 See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract) for the full query rules.
 
+## One server, two deployment modes
+
+**Solo** is the default. It accepts any hostname, needs no tenant record and leaves `c.var.tenant` undefined. There are no built-in tenant management routes.
+
+**Multi** serves each tenant on a registered hostname. Try the [deployment example](examples/04-deployment-modes.ts) locally with `FINE_DEPLOYMENT_MODE=MULTI bun examples/04-deployment-modes.ts`. It registers Blue and Green in memory using private, in-process requests. Visit `http://blue.seemsfine.localhost:3000/` and `http://green.seemsfine.localhost:3000/` to see the same handler greet each tenant.
+
+With `FINE_DEPLOYMENT_DOMAIN=example.com`, the hostname determines which routes are available.
+
+| Host | Method and path | Purpose |
+| --- | --- | --- |
+| `deployment.example.com` | `GET /tenants`, `POST /tenants` | List or register tenants. |
+| `acme.example.com` | `GET /tenant`, `PATCH /tenant`, `DELETE /tenant` | Manage Acme's registration. |
+| `acme.example.com` | Application routes such as `GET /bookings` | Work with Acme's records. |
+
+Tenant management is denied by default. Supply `new FineServer({ authorizeTenants })` and verify the caller in `authorizeTenants(c, action)` before returning `true` for the requested action. The built-in routes run before middleware you add with `app.use()`. A registered hostname identifies the tenant and grants no permissions. Application collections still need their own policies.
+
+To register Acme, send `{"name":"Acme","domain":"acme.example.com"}` to `POST /tenants` on the deployment host. Each [TenantResource](src/models/resources/tenant.ts) has a unique lowercase domain one label below the deployment domain. The labels `deployment` and `docs` are reserved. Unknown tenant hosts return `404`.
+
+Read the resolved tenant from `c.var.tenant`. Its UUID owns the tenant's data and stays the same when you change its domain. Deleting a tenant with records returns `409`. The framework reserves the collection name `tenants` in both modes.
+
+**Upgrading from an application resolver?** Remove `resolveDomain` and replace `c.var.domain` with `c.var.tenant`. SeemsFine does not import existing registrations. Before serving existing Multi data, migrate each registration into the deployment's `tenants` collection with its original owner UUID. `POST /tenants` generates a fresh UUID, so registering the same hostname alone won't reconnect existing records. Non-UUID owner keys require migrating the data to matching UUIDs too.
+
 ## Design principles
 
 ### Good practices should come as standard.

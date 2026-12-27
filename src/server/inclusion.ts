@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import type { ParentIds } from '#controllers'
 import type { DatastoreOperations, DatastoreRecord } from '#datastores'
-import type { Domain, RequestContext } from '#middleware'
+import type { RequestContext } from '#middleware'
 import type { Selection } from '#web'
 import type { Collection } from './collection.ts'
 import type { FineServer, RegistrationOptions } from './server.ts'
@@ -66,12 +66,12 @@ async function itemPaths(operations: DatastoreOperations, target: Collection, ro
 }
 
 /** Reuse each target's GET route while loading its records in batches scoped to this request. */
-export class Inclusion<D extends Domain> {
-  readonly policies = new Map<Collection, RegistrationOptions<D>['authorize']>()
+export class Inclusion {
+  readonly policies = new Map<Collection, RegistrationOptions['authorize']>()
   readonly #requests = new WeakMap<Request, Read>()
 
   /** Only the intended, authorized target route may consume a prefetched record. */
-  get(c: RequestContext<D>, target: Collection, id: string, parents: ParentIds) {
+  get(c: RequestContext, target: Collection, id: string, parents: ParentIds) {
     const read = this.#requests.get(c.req.raw)
 
     if (!read) return target.controller.get(c, id, parents)
@@ -83,7 +83,7 @@ export class Inclusion<D extends Domain> {
   }
 
   /** Dispatch a distinct item once so custom controllers and output validators run as for a direct read. */
-  async #read(app: FineServer<D>, c: RequestContext<D>, target: Collection, record: DatastoreRecord, path: string) {
+  async #read(app: FineServer, c: RequestContext, target: Collection, record: DatastoreRecord, path: string) {
     const url = new URL(c.req.url)
 
     url.pathname = path
@@ -111,7 +111,7 @@ export class Inclusion<D extends Domain> {
   }
 
   /** Group links to the same collection so shared records need one lookup and one authorized representation. */
-  async expand(app: FineServer<D>, c: RequestContext<D>, { fields, includes }: Selection<Collection>, outputs: Data[]) {
+  async expand(app: FineServer, c: RequestContext, { fields, includes }: Selection<Collection>, outputs: Data[]) {
     // Resolve links from the full validated output even if the fieldset omits their foreign keys.
     const records = fields ? outputs.map((output) => selectFields(output, fields)) : outputs
 

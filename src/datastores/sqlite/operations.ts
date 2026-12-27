@@ -1,19 +1,24 @@
 import type { Database } from 'bun:sqlite'
 
 import type { DatastoreOperations, DatastoreScope } from '../datastore.ts'
-import { InputValidationError } from '#errors'
+import { ConstraintViolationError, InputValidationError, RecordNotFoundError } from '#errors'
+import { getConfig } from '#services'
 import { DatastoreRecord, ListPage } from '../datastore.ts'
 import { buildListQuery } from './query-builder.ts'
 import { query, validateIdentifier } from './sql.ts'
 
-/** Only an explicit Solo scope may use the empty owner key. */
+// Tenant identifiers cannot be blank. Keep the empty key for existing Solo records.
+const deploymentOwner = ' '
+
+/** Require exactly one owner so malformed scopes cannot fall back to another owner's data. */
 function resolveOwnerKey(scope: DatastoreScope) {
   if (scope && typeof scope === 'object' && !Array.isArray(scope) && Reflect.ownKeys(scope).length === 1) {
     if (Object.hasOwn(scope, 'solo') && scope.solo === true) return ''
+    if (Object.hasOwn(scope, 'deployment') && scope.deployment === true) return deploymentOwner
     if (Object.hasOwn(scope, 'tenantId')) return validateIdentifier(scope.tenantId ?? '')
   }
 
-  throw new TypeError('Expected an explicit Solo or tenant scope')
+  throw new TypeError('Expected an explicit Solo, deployment or tenant scope')
 }
 
 type StoredRow = { document: string }
@@ -74,12 +79,23 @@ export class SqliteOperations implements DatastoreOperations {
   readonly create: DatastoreOperations['create'] = async (collection, record) => {
     const db = this.#connection()
     const { id, document } = serialize(db, record)
+    const insert = 'INSERT INTO fine_records (collection, owner, id, document)'
+    const values = [validateIdentifier(collection), this.#owner, id, document]
 
-    query(() =>
-      db
-        .query('INSERT INTO fine_records (collection, owner, id, document) VALUES (?, ?, ?, ?)')
-        .run(validateIdentifier(collection), this.#owner, id, document),
-    )
+    if (this.#owner !== '' && this.#owner !== deploymentOwner && getConfig().deploymentMode === 'MULTI') {
+      // Check the registration in the write itself. Another connection can delete it after request resolution.
+      const result = query(() =>
+        db
+          .query(`${insert} SELECT ?, ?, ?, ? FROM fine_records WHERE collection = 'tenants' AND owner = ? AND id = ?`)
+          .run(...values, deploymentOwner, this.#owner),
+      )
+
+      if (!result.changes) throw new RecordNotFoundError()
+
+      return
+    }
+
+    query(() => db.query(`${insert} VALUES (?, ?, ?, ?)`).run(...values))
   }
 
   /** Treat records outside the scope as missing. */
@@ -146,15 +162,25 @@ export class SqliteOperations implements DatastoreOperations {
     return result.changes > 0
   }
 
-  /** Remove a record only from this scope. */
+  /** Roll back tenant deletion if any collection, including an unregistered one, still has records. */
   readonly delete: DatastoreOperations['delete'] = async (collection, id) => {
     const db = this.#connection()
-    const result = query(() =>
-      db
-        .query('DELETE FROM fine_records WHERE collection = ? AND owner = ? AND id = ?')
-        .run(validateIdentifier(collection), this.#owner, validateIdentifier(id)),
-    )
+    const statement = 'DELETE FROM fine_records WHERE collection = ? AND owner = ? AND id = ?'
+    const values = [validateIdentifier(collection), this.#owner, validateIdentifier(id)]
 
-    return result.changes > 0
+    if (this.#owner !== deploymentOwner || collection !== 'tenants') {
+      return query(() => db.query(statement).run(...values).changes > 0)
+    }
+
+    return query(() =>
+      db.transaction(() => {
+        if (!db.query(statement).run(...values).changes) return false
+        if (db.query('SELECT 1 FROM fine_records WHERE owner = ? LIMIT 1').get(id)) {
+          throw new ConstraintViolationError(409, 'tenant still owns records')
+        }
+
+        return true
+      })(),
+    )
   }
 }

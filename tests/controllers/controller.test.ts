@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, expectTypeOf, test } from 'bun:test'
 import { z } from 'zod'
 
-import type { Domain, RequestContext } from 'seemsfine'
-import type { QueryInput, QueryParams } from 'seemsfine/models'
+import type { RequestContext } from 'seemsfine'
+import type { QueryInput, QueryParams, TenantResource } from 'seemsfine/models'
 import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
 import { SqliteDatastore } from 'seemsfine/datastores'
@@ -35,13 +35,10 @@ function write(path: string, body: unknown, method = 'POST') {
   return app.request(path, { method, body: JSON.stringify(body) })
 }
 
-test('a controller override cannot require a field specific to one server', () => {
-  type RegionalLookup = (
-    c: RequestContext<Domain & { region: string }>,
-    id: string,
-  ) => Promise<z.output<typeof Account>>
+test('controllers receive the same optional tenant in Solo and Multi', () => {
+  type Context = Parameters<Controller<typeof Account>['get']>[0]
 
-  expectTypeOf<RegionalLookup>().not.toExtend<Controller<typeof Account>['get']>()
+  expectTypeOf<Context['var']['tenant']>().toEqualTypeOf<Readonly<TenantResource> | undefined>()
 })
 
 test('the selected controller receives the original request context on the configured collection path', async () => {
@@ -109,7 +106,7 @@ test('reusing a controller class keeps writes and reads bound to their own colle
 test('all HTTP responses exclude passwords even when the controller returns extra fields', async () => {
   class Custom extends Controller<typeof Account> {
     /** Include a private value to check the final response boundary. */
-    override async get<D extends Domain>(c: RequestContext<D>, id: string) {
+    override async get(c: RequestContext, id: string) {
       return { ...(await super.get(c, id)), password: 'override', internal: 42 }
     }
   }

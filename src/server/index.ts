@@ -1,12 +1,4 @@
-export type {
-  Domain,
-  DomainResolver,
-  FineDomain,
-  FineDomainResolver,
-  RequestContext,
-  RequestVariables,
-  ServerEnv,
-} from '#middleware'
+export type { RequestContext, RequestVariables, ServerEnv } from '#middleware'
 export type { CollectionOptions, ResourceModel } from './collection.ts'
 export type { CollectionAction, RegistrationOptions } from './server.ts'
 export { config, FineConfig } from '#config'

@@ -274,3 +274,26 @@ test('relationships survive a new connection and unchanged rules need no write l
     await reopened.close()
   }
 }, 10000)
+
+test('Multi rejects stale tenant writes even when another connection deletes the registration', () => {
+  using file = databaseFile()
+
+  runScript(
+    `import assert from 'node:assert/strict'
+     import { openDatastore } from 'seemsfine/datastores'
+     const admin = await openDatastore()
+     const app = await openDatastore()
+     const deployment = admin.getScopedOperations({ deployment: true })
+     const tenant = app.getScopedOperations({ tenantId: 'blue' })
+     await deployment.create('tenants', { id: 'blue' })
+     await tenant.create('orders', { id: 'first' })
+     await tenant.delete('orders', 'first')
+     await deployment.delete('tenants', 'blue')
+     await deployment.create('tenants', { id: 'BLUE' })
+     await assert.rejects(tenant.create('orders', { id: 'late' }), { name: 'RecordNotFoundError' })
+     assert.equal(await tenant.get('orders', 'late'), null)
+     await app.close()
+     await admin.close()`,
+    { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_SQLITE_PATH: file.path },
+  )
+})

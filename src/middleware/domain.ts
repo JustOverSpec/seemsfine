@@ -1,53 +1,60 @@
 import type { MiddlewareHandler } from 'hono'
 import { HTTPException } from 'hono/http-exception'
-import { z } from 'zod'
 
+import type { RequestContext, ServerEnv } from './request-context.ts'
+import { TenantResource } from '#models'
 import { getConfig } from '#services'
 
-/** The lowercase hostname identifies the domain. Applications can add their own fields. */
-export type Domain = {
-  readonly hostname: string
-  /** Multi resource routes require a stable tenant ID from the domain resolver. */
-  readonly tenantId?: string
+const resolved = new WeakMap<RequestContext, TenantResource>()
+
+/** Reject a replaced context value before an application handler can switch the datastore owner. */
+export function requireTenantId(c: RequestContext) {
+  const tenant = resolved.get(c)
+
+  if (!tenant || tenant !== c.var.tenant) throw new HTTPException(403)
+
+  return tenant.id
 }
 
-/** Find a domain by its lowercase hostname, or return undefined if it is unregistered. */
-export type DomainResolver<D extends Domain = Domain> = (hostname: string) => D | undefined | Promise<D | undefined>
+/** Require one nonreserved label beneath the deployment for both registration and lookup. */
+export function isTenantDomain(hostname: string) {
+  const separator = hostname.indexOf('.')
+  const label = hostname.slice(0, separator)
 
-/** Resolve a direct subdomain once for downstream handlers. Registration alone does not authorize the caller. */
-export function domain<D extends Domain>(
-  resolveDomain: DomainResolver<D>,
-): MiddlewareHandler<{ Variables: { domain: D | undefined } }> {
+  return (
+    separator > 0 &&
+    label !== 'deployment' &&
+    label !== 'docs' &&
+    hostname.slice(separator + 1) === getConfig().deploymentDomain
+  )
+}
+
+/** Keep deployment management separate from tenant application hosts. */
+export function domain(): MiddlewareHandler<ServerEnv> {
   return async (c, next) => {
     const url = URL.parse(c.req.url)
 
     if (!url) throw new HTTPException(400, { message: 'Invalid Host header' })
-
     const { hostname } = url
-    const separator = hostname.indexOf('.')
-    const label = hostname.slice(0, separator)
 
-    if (
-      !z.regexes.domain.test(hostname) ||
-      hostname.slice(separator + 1) !== getConfig().deploymentDomain ||
-      label === 'deployment' ||
-      label === 'docs'
-    ) {
-      return c.notFound()
+    if (hostname === `deployment.${getConfig().deploymentDomain}`) {
+      c.set('tenant', undefined)
+
+      return next()
     }
+    if (!isTenantDomain(hostname) || !TenantResource.shape.domain.safeParse(hostname).success) return c.notFound()
+    const registry = c.var.getDatastore().getScopedOperations({ deployment: true })
+    const { records, total } = await registry.list('tenants', {
+      offset: 0,
+      limit: 1,
+      filters: [{ field: 'domain', operator: 'eq', value: hostname }],
+    })
+    const tenant = TenantResource.safeParse(records[0])
 
-    const record = await resolveDomain(hostname)
+    if (total !== 1 || !tenant.success || tenant.data.domain !== hostname) return c.notFound()
+    resolved.set(c, tenant.data)
+    c.set('tenant', Object.freeze(tenant.data))
 
-    if (record?.hostname !== hostname) return c.notFound()
-
-    // Routed middleware shares a Hono context, but each resolver can return different fields.
-    const previous = c.get('domain')
-
-    c.set('domain', record)
-    try {
-      await next()
-    } finally {
-      if (previous !== undefined) c.set('domain', previous)
-    }
+    return next()
   }
 }

@@ -1,13 +1,11 @@
-import { HTTPException } from 'hono/http-exception'
-
 import type { DatastoreOperations, DatastoreRecord, DatastoreScope } from '#datastores'
-import type { Domain, RequestContext } from '#middleware'
+import type { RequestContext } from '#middleware'
 import type { QueryParams } from '#models'
 import type { Collection, ResourceModel } from '#server'
-import type { ControllerContext, Parent, ParentIds } from './base-controller.ts'
-import { isIdentifier } from '#datastores/datastore'
+import type { Parent, ParentIds } from './base-controller.ts'
 import { RecordNotFoundError } from '#errors'
 import { getConfig } from '#services'
+import { requireTenantId } from '../middleware/domain.ts'
 import { BaseController, requireRecordId } from './base-controller.ts'
 
 type Prefetched = {
@@ -20,8 +18,8 @@ type Prefetched = {
 const prefetched = new WeakMap<object, Prefetched>()
 
 /** Snapshot the authorized parents so an override cannot reuse the prefetched record under another ancestor. */
-export async function readIncluded<D extends Domain>(
-  c: RequestContext<D>,
+export async function readIncluded(
+  c: RequestContext,
   collection: Collection,
   record: DatastoreRecord,
   parents: ParentIds,
@@ -41,18 +39,15 @@ export async function readIncluded<D extends Domain>(
 }
 
 export class ResourceController<M extends ResourceModel = ResourceModel> extends BaseController<M> {
-  /** Derive tenant scope from the trusted domain so callers cannot choose another tenant. */
-  static resolveTenantScope<D extends Domain>(c: ControllerContext<D>): DatastoreScope {
+  /** Derive tenant scope from the registered tenant so callers cannot choose another tenant. */
+  static resolveTenantScope(c: RequestContext): DatastoreScope {
     if (getConfig().deploymentMode === 'SOLO') return { solo: true }
-    const tenantId = c.var.domain?.tenantId
 
-    if (!isIdentifier(tenantId)) throw new HTTPException(403)
-
-    return { tenantId }
+    return { tenantId: requireTenantId(c) }
   }
 
   /** Keep the original scope helper available to existing applications. */
-  static scope<D extends Domain>(c: ControllerContext<D>) {
+  static scope(c: RequestContext) {
     return ResourceController.resolveTenantScope(c)
   }
 
@@ -62,7 +57,7 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
   }
 
   /** Scope datastore access per request so the shared controller never retains a tenant. */
-  protected getScopedOperations<D extends Domain>(c: ControllerContext<D>) {
+  protected getScopedOperations(c: RequestContext) {
     return c.var.getDatastore().getScopedOperations(ResourceController.resolveTenantScope(c))
   }
 
@@ -97,7 +92,7 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
   }
 
   /** Only reuse a batched read for the collection, tenant and ancestors that authorized it. */
-  #getVerifiedIncludedRecord<D extends Domain>(c: ControllerContext<D>, id: string, parents: ParentIds) {
+  #getVerifiedIncludedRecord(c: RequestContext, id: string, parents: ParentIds) {
     const included = prefetched.get(c)
 
     if (
@@ -116,7 +111,7 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
   }
 
   /** Read within the requested ancestry and reuse matching included records to avoid per-item lookups. */
-  async get<D extends Domain>(c: ControllerContext<D>, id: string, parents: ParentIds = {}) {
+  async get(c: RequestContext, id: string, parents: ParentIds = {}) {
     const included = this.#getVerifiedIncludedRecord(c, id, parents)
 
     if (included) return this.selectSchemaFields(included)

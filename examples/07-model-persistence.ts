@@ -12,7 +12,7 @@ const orders = new Collection({ name: 'orders', schema: Order })
 app.register(orders, { authorize: () => true })
 await app.open()
 
-// In Multi, request a URL whose hostname your trusted domain resolver maps to the tenant.
+// In Multi, request a URL on the tenant's registered hostname.
 if (import.meta.main) {
   const created = await app.request('/orders', {
     method: 'POST',

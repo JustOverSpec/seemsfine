@@ -1,18 +1,28 @@
 import { FineServer } from 'seemsfine'
-import { getConfig } from 'seemsfine/services'
+import { createSqliteDatastore } from 'seemsfine/datastores'
 
-// Set FINE_DEPLOYMENT_MODE=MULTI to try blue.seemsfine.localhost and green.seemsfine.localhost.
-const domains = new Map(
-  ['Blue', 'Green'].map((name) => {
-    const hostname = `${name.toLowerCase()}.${getConfig().deploymentDomain}`
+// FINE_DEPLOYMENT_MODE=MULTI bun examples/04-deployment-modes.ts
+// Only this demo's in-process setup requests carry the private environment object.
+const setup = {}
+const app = new FineServer({
+  datastore: createSqliteDatastore(':memory:'),
+  authorizeTenants: (c, action) => action === 'create' && c.env === setup,
+})
 
-    return [hostname, { hostname, name }]
-  }),
-)
-const app = new FineServer({ resolveDomain: (hostname) => domains.get(hostname) })
-
-app.get('/', (c) => c.text(`Hello ${c.get('domain')?.name ?? 'Solo'}!`))
+app.get('/', (c) => c.text(`Hello ${c.var.tenant?.name ?? 'Solo'}!`))
 
 await app.open()
+
+if (app.config.deploymentMode === 'MULTI') {
+  const base = app.config.deploymentDomain
+
+  for (const name of ['Blue', 'Green']) {
+    const domain = `${name.toLowerCase()}.${base}`
+    const request = { method: 'POST', body: JSON.stringify({ name, domain }) }
+    const response = await app.request(`http://deployment.${base}/tenants`, request, setup)
+
+    if (!response.ok) throw new Error(`Could not register ${domain}: ${response.status}`)
+  }
+}
 
 export default app

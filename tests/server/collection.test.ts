@@ -82,10 +82,10 @@ test('registration exposes no direct resource handle', () => {
   expect(new FineServer()).not.toHaveProperty('resource')
 })
 
-test('collection policies infer the application domain', () => {
-  const app = new FineServer({ resolveDomain: (hostname) => ({ hostname, tenantId: 'blue', region: 'us' }) })
+test('collection policies can check the registered tenant', () => {
+  const app = new FineServer()
   const accounts = new Collection({ name: 'accounts', schema: Account })
-  const result = app.register(accounts, { authorize: (c) => c.var.domain?.region === 'us' })
+  const result = app.register(accounts, { authorize: (c) => c.var.tenant?.domain === 'blue.seemsfine.localhost' })
 
   expect(result).toBeUndefined()
 })

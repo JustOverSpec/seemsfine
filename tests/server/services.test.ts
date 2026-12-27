@@ -134,10 +134,9 @@ test.each([
 
     const script = `
       import assert from 'node:assert/strict'
-      import { ConfigurationError, FineServer } from 'seemsfine'
+      import { FineServer } from 'seemsfine'
       import { getLogger } from 'seemsfine/services'
-      await assert.rejects(new FineServer().open(), ConfigurationError)
-      const opening = new FineServer({ resolveDomain: () => undefined }).open()
+      const opening = new FineServer().open()
       const failed = await Promise.allSettled([opening, getLogger()])
       const [first, second] = failed
       assert.equal(first.status, 'rejected')
@@ -174,18 +173,6 @@ test('standalone callers share one logger without opening a datastore', () => {
   `
 
   runScript(script, { FINE_SQLITE_PATH: import.meta.dir })
-})
-
-test('startup reports only the applied configuration when Multi has no domain resolver', () => {
-  const script = `
-    import assert from 'node:assert/strict'
-    import { ConfigurationError, FineServer } from 'seemsfine'
-    await assert.rejects(new FineServer().open(), ConfigurationError)
-  `
-  const result = runScript(script, { FINE_SERVER_SILENT_STARTUP: 'false', FINE_DEPLOYMENT_MODE: 'MULTI' })
-
-  expect(result.stdout).toBe('')
-  expect(result.stderr.trim()).toEndWith('🛠️  configuration applied')
 })
 
 test('startup reports logging once and no datastore success when the connection fails', () => {
@@ -249,7 +236,7 @@ test('getDatastore follows the server lifetime and startup is silent by default'
   expect(result.stdout).toBe('')
 })
 
-test('verbose startup reports shared services once and each successful datastore opening', () => {
+test.each(['SOLO', 'MULTI'])('%s reports shared services once and each successful datastore opening', (mode) => {
   const script = `
     import { FineServer } from 'seemsfine'
     const app = new FineServer()
@@ -259,6 +246,7 @@ test('verbose startup reports shared services once and each successful datastore
     await app.close()
   `
   const result = runScript(script, {
+    FINE_DEPLOYMENT_MODE: mode,
     FINE_SQLITE_PATH: ':memory:',
     FINE_SERVER_SILENT_STARTUP: 'false',
     FINE_SERVER_LOG_LEVEL: 'silent',

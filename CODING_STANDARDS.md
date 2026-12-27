@@ -9,7 +9,7 @@ These are the conventions specific to SeemsFine. See [Contributing to SeemsFine]
 | Product name | SeemsFine | SeemsFine documentation |
 | Package imports | Lowercase | `seemsfine`, `seemsfine/config` |
 | Primary framework entry points and foundational base classes | Prefix the PascalCase name with `Fine` | `FineServer`, `FineConfig`, `FineError` |
-| Supporting classes, interfaces, types, models and implementation details | Use descriptive names without the `Fine` prefix | `Collection`, `Controller`, `Domain` |
+| Supporting classes, interfaces, types, models and implementation details | Use descriptive names without the `Fine` prefix | `Collection`, `Controller`, `TenantResource` |
 | Environment variables | `FINE_` followed by uppercase words separated by underscores | `FINE_DEPLOYMENT_MODE` |
 | Variables, functions and properties | camelCase | `app`, `config`, `deploymentMode` |
 
@@ -75,11 +75,17 @@ Export the schema and its inferred type under the same name, as in [the Order ex
 
 1. Define `Collection` in `src/server/collection.ts`. Let applications supply a resource schema and explicitly override the default validators, path and controller.
 2. Register standard collection routes directly in `FineServer.register()`, without a separate routes file.
-3. Use middleware in `src/middleware/` to set `requestId`, `logger` and `elapsedMs` on Hono's typed `Context` (`c`), plus the resolved `domain` where applicable. Pass `c` straight to the controller. Resolve additional data and required tenant scope only when the operation needs them.
-4. Authorize each action explicitly and deny access by default. Resolving a domain identifies where the request belongs and grants no permissions. In Multi, derive tenant scope from the trusted domain and reject tenant operations without a valid tenant ID. Never accept tenant ownership from the request body or fall back to unscoped access.
+3. Use middleware in `src/middleware/` to set `requestId`, `logger` and `elapsedMs` on Hono's typed `Context` (`c`), plus the resolved `tenant` on Multi tenant hosts. Pass `c` straight to the controller. Resolve additional data and required tenant scope only when the operation needs them.
+4. Authorize each action explicitly and deny access by default. Resolving a domain identifies where the request belongs and grants no permissions. In Multi, derive tenant scope from the registered tenant selected by the request hostname and reject tenant operations without a valid tenant ID. Never accept tenant ownership from the request body or fall back to unscoped access.
 5. In `src/controllers/resource-controller.ts`, have `ResourceController` (exported as `Controller`) enforce tenant and parent scope. Keep request-based CRUD methods, record validation, persistence and output filtering in `src/controllers/base-controller.ts`. Expose only permitted fields and avoid reapplying transforms to stored values.
 
 The [persistence example](examples/07-model-persistence.ts) registers a collection with `app.register()` and uses `app.request()` for in-process writes. Its policy allows every action for a local Solo demo only.
+
+### Tenant ownership
+
+Use [TenantResource](src/models/resources/tenant.ts) for deployment-owned registrations. Reserve the collection name `tenants` in both modes. In Multi, use `DeploymentController` for tenant management and require explicit approval from `authorizeTenants(c, action)`. Keep application routes off the deployment host. See [deployment modes](README.md#one-server-two-deployment-modes) for the route table.
+
+Custom datastores must isolate `{ deployment: true }`, `{ solo: true }` and `{ tenantId }` from one another. Deployment access never spans tenant records. Enforce domain uniqueness and support indexed equality lookup of tenant registrations. In Multi, reject writes to a missing tenant, including writes from requests still in flight after deletion. Check for data across all collections and reject deletion with `409` if any remains. Make this check and deletion atomic with respect to tenant writes.
 
 ### Collection atomicity (deferred)
 
@@ -127,7 +133,7 @@ The server wires the parts together. Controllers use models, web helpers and dat
 | --- | --- |
 | `server/` | Server lifecycle, shared services and collection registration. |
 | `web/` | Parse HTTP requests, build pagination links and response envelopes, and handle errors by translating them into HTTP responses. |
-| `datastores/` | Isolate persistence by tenant and enforce constraints declared by models. Keep Hono contexts, HTTP parsing and response formatting out of this layer. |
+| `datastores/` | Isolate persistence by owner and enforce constraints declared by models. Keep Hono contexts, HTTP parsing and response formatting out of this layer. |
 | `logging/` | Provide loggers and their backends. Middleware attaches the request logger. |
 | `config/` | Define and validate configuration. |
 | `errors/` | Define shared error classes. |

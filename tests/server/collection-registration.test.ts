@@ -94,14 +94,7 @@ test('Multi requires a trusted tenant and isolates reads, writes and uniqueness 
     import { Collection, FineServer } from 'seemsfine'
     import { Controller } from 'seemsfine/controllers'
     import { Order } from './examples/06-data-models.ts'
-    const app = new FineServer({
-      resolveDomain: hostname => ({
-        hostname,
-        tenantId: hostname.startsWith('missing.')
-          ? undefined
-          : hostname.startsWith('invalid.') ? 'bad' + String.fromCharCode(0) : hostname.split('.')[0],
-      }),
-    })
+    const app = new FineServer({ authorizeTenants: () => true })
     class CustomController extends Controller {
       /** A custom read must still require a valid owner. */
       async get() { return { name: 'custom' } }
@@ -116,9 +109,15 @@ test('Multi requires a trusted tenant and isolates reads, writes and uniqueness 
     })
     await app.open()
     try {
-      assert.equal((await post('missing')).status, 403)
-      for (const owner of ['missing', 'invalid']) {
-        assert.equal((await app.request('http://' + owner + '.seemsfine.localhost/custom/id')).status, 403)
+      for (const name of ['blue', 'green']) {
+        const created = await app.request('http://deployment.seemsfine.localhost/tenants', {
+          method: 'POST', body: JSON.stringify({ name, domain: name + '.seemsfine.localhost' })
+        })
+        assert.equal(created.status, 201)
+      }
+      assert.equal((await post('missing')).status, 404)
+      for (const owner of ['missing', 'deployment']) {
+        assert.equal((await app.request('http://' + owner + '.seemsfine.localhost/custom/id')).status, 404)
       }
       const blue = await post('blue')
       assert.equal(blue.status, 201)

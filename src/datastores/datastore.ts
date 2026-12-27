@@ -5,7 +5,10 @@ import { ListFilter, ListSort } from '#models'
 
 export type { ListFilter, ListSort } from '#models'
 
-export type DatastoreScope = { solo: true; tenantId?: never } | { tenantId: string; solo?: never }
+export type DatastoreScope =
+  | { solo: true; tenantId?: never; deployment?: never }
+  | { tenantId: string; solo?: never; deployment?: never }
+  | { deployment: true; solo?: never; tenantId?: never }
 
 /** Require nonblank identifiers that round-trip through text bindings without changing ownership or identity. */
 export function isIdentifier(value: unknown): value is string {
@@ -57,7 +60,10 @@ export const ListPage = z.object({
 export type ListPage = z.infer<typeof ListPage>
 
 export interface DatastoreOperations {
-  /** Store a new JSON record. Duplicate IDs within this collection and owner raise UniqueViolationError. */
+  /**
+   * Store a new JSON record. Duplicate IDs within this collection and owner raise UniqueViolationError.
+   * Multi tenant writes must check registration atomically with the insert to prevent orphaned records.
+   */
   create(collection: string, record: DatastoreRecord): Promise<void>
 
   /** Return this owner's record or null if it does not exist. */
@@ -72,7 +78,10 @@ export interface DatastoreOperations {
   /** Replace the document only if its stored JSON still matches expected, including key order. */
   update(collection: string, next: DatastoreRecord, expected: DatastoreRecord): Promise<boolean>
 
-  /** Delete this owner's record and return whether it existed. */
+  /**
+   * Delete this owner's record and return whether it existed. Deleting a deployment tenant must atomically
+   * reject with ConstraintViolationError while any collection contains records belonging to that tenant.
+   */
   delete(collection: string, id: string): Promise<boolean>
 }
 

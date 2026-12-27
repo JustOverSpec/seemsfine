@@ -3,8 +3,8 @@ import type { RequestIdVariables } from 'hono/request-id'
 import { requestId } from 'hono/request-id'
 
 import type { Datastore } from '#datastores'
+import type { TenantResource } from '#models'
 import type { Logger } from '../logging/logger.ts'
-import type { Domain } from './domain.ts'
 import { createHttpLogger } from '../logging/http-logger.ts'
 
 export type RequestVariables = RequestIdVariables & {
@@ -14,15 +14,15 @@ export type RequestVariables = RequestIdVariables & {
   elapsedMs: () => number
 }
 
-export type ServerEnv<D extends Domain = Domain> = {
+export type ServerEnv = {
   Variables: RequestVariables & {
-    domain: D | undefined
+    tenant: Readonly<TenantResource> | undefined
     /** Resolve the connection only for this request's opening of the server. */
     getDatastore: () => Datastore
   }
 }
 
-export type RequestContext<D extends Domain = Domain> = Context<ServerEnv<D>>
+export type RequestContext = Context<ServerEnv>
 
 const resolveId = requestId()
 const initialized = new WeakSet<Context>()

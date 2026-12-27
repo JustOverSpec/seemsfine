@@ -23,7 +23,7 @@ beforeEach(async () => {
 
 afterEach(() => store.close())
 
-test('record access requires an explicit Solo or tenant scope', () => {
+test('record access requires an explicit Solo, deployment or tenant scope', () => {
   expect(store.getScopedOperations({ solo: true })).toBeDefined()
   expect(store.getScopedOperations({ tenantId: 'blue' })).toBeDefined()
   expect(store).not.toHaveProperty('get')
@@ -33,6 +33,9 @@ test('record access requires an explicit Solo or tenant scope', () => {
     null,
     {},
     { solo: false },
+    { deployment: false },
+    { deployment: true, solo: true },
+    { deployment: true, tenantId: 'blue' },
     { tenantId: 'blue', solo: true },
     { tenantId: 1 },
     { tenantId: '' },
@@ -42,6 +45,35 @@ test('record access requires an explicit Solo or tenant scope', () => {
   ]) {
     expect(() => store.getScopedOperations(invalid as DatastoreScope)).toThrow(TypeError)
   }
+})
+
+test('deployment records never overlap Solo or a tenant named deployment', async () => {
+  const deployment = store.getScopedOperations({ deployment: true })
+  const tenant = store.getScopedOperations({ tenantId: 'deployment' })
+  const registration = { id: 'blue', domain: 'blue.example.com' }
+
+  await deployment.create('tenants', registration)
+  expect(await deployment.get('tenants', 'blue')).toEqual(registration)
+  expect(await tenant.get('tenants', 'blue')).toBeNull()
+  expect(await solo.get('tenants', 'blue')).toBeNull()
+})
+
+test('deleting a tenant requires its owner to be empty across all collections', async () => {
+  const deployment = store.getScopedOperations({ deployment: true })
+  const registration = { id: 'blue', domain: 'blue.example.com' }
+
+  await deployment.create('tenants', registration)
+  await blue.create('retired-collection', { id: 'record' })
+  await green.create('retired-collection', { id: 'record' })
+  await expect(deployment.delete('tenants', 'blue')).rejects.toMatchObject({
+    name: 'ConstraintViolationError',
+    status: 409,
+  })
+  expect(await deployment.get('tenants', 'blue')).toEqual(registration)
+  expect(await blue.delete('retired-collection', 'record')).toBeTrue()
+  expect(await deployment.delete('tenants', 'blue')).toBeTrue()
+  expect(await deployment.delete('tenants', 'blue')).toBeFalse()
+  expect(await green.get('retired-collection', 'record')).toEqual({ id: 'record' })
 })
 
 test('a scope captures its tenant and isolates IDs by owner and collection', async () => {

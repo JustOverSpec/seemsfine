@@ -37,6 +37,10 @@ export function buildListQuery(collection: string, owner: string, page: ListPage
 
       matching += ` AND json_type(document, ?) = 'text' AND ${stored} ${comparison} ${expected}`
       values.push(path, path, value)
+    } else if (collection === 'tenants' && field === 'domain' && operator === 'eq') {
+      // SQLite can seek the unique expression index only when the JSON path is a literal.
+      matching += ` AND NULLIF(document -> '$."domain"', 'null') = ?`
+      values.push(JSON.stringify(value))
     } else if (operator === 'eq') {
       // Compare JSON text so true, 1 and "1" remain distinct.
       matching += ' AND document -> ? = ?'

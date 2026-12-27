@@ -3,13 +3,9 @@ import { expect, onTestFinished, test } from 'bun:test'
 import { FineServer } from '#server'
 
 test('Solo accepts any host without looking up a domain', async () => {
-  const app = new FineServer({
-    resolveDomain: () => {
-      throw new Error('Unexpected lookup')
-    },
-  })
+  const app = new FineServer()
 
-  app.get('/', (c) => c.json({ domain: c.get('domain') }))
+  app.get('/', (c) => c.json({ tenant: c.var.tenant }))
 
   await app.open()
   onTestFinished(() => app.close())
@@ -36,7 +32,11 @@ test('Multi resolves domains before dispatching requests', () => {
 
 test('the deployment example serves the implicit Solo domain', async () => {
   const { default: app } = await import('../../examples/04-deployment-modes.ts')
+  const datastore = app.datastore
 
-  onTestFinished(() => app.close())
+  onTestFinished(async () => {
+    await app.close()
+    await datastore.close()
+  })
   expect(await (await app.request('/')).text()).toBe('Hello Solo!')
 })

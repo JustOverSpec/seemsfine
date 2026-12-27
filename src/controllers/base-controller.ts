@@ -1,15 +1,12 @@
 import { z } from 'zod'
 
 import type { DatastoreOperations } from '#datastores'
-import type { Domain, RequestContext } from '#middleware'
+import type { RequestContext } from '#middleware'
 import type { QueryInput, QueryParams } from '#models'
 import type { Collection, ResourceModel } from '#server'
 import { DatastoreRecord, isIdentifier } from '#datastores/datastore'
 import { ConstraintViolationError, InputValidationError, OutputValidationError, RecordNotFoundError } from '#errors'
 import { listPage, resolveListQuery } from '#web'
-
-// Allow plain and generic overrides without requiring every server to supply a specific domain.
-export type ControllerContext<D extends Domain> = RequestContext | RequestContext<D>
 
 export type ParentIds = Readonly<Record<string, string>>
 
@@ -41,7 +38,7 @@ export abstract class BaseController<M extends ResourceModel> {
   constructor(readonly collection: Collection<M>) {}
 
   /** Limit every operation to the tenant identified by this request. */
-  protected abstract getScopedOperations<D extends Domain>(c: ControllerContext<D>): DatastoreOperations
+  protected abstract getScopedOperations(c: RequestContext): DatastoreOperations
 
   /** Verify the hierarchy before using the immediate parent to constrain a read or write. */
   protected abstract resolveAndVerifyParent(
@@ -65,7 +62,7 @@ export abstract class BaseController<M extends ResourceModel> {
   }
 
   /** Assign IDs, timestamps and the verified parent before saving so clients cannot supply them. */
-  async create<D extends Domain>(c: ControllerContext<D>, input: unknown, parents: ParentIds = {}) {
+  async create(c: RequestContext, input: unknown, parents: ParentIds = {}) {
     const operations = this.getScopedOperations(c)
     const now = new Date().toISOString()
     const parent = await this.resolveAndVerifyParent(operations, parents)
@@ -83,7 +80,7 @@ export abstract class BaseController<M extends ResourceModel> {
   }
 
   /** Read a single record without exposing fields from an older schema. */
-  protected async read<D extends Domain>(c: ControllerContext<D>, id: string, parents: ParentIds = {}) {
+  protected async read(c: RequestContext, id: string, parents: ParentIds = {}) {
     const operations = this.getScopedOperations(c)
     const parent = await this.resolveAndVerifyParent(operations, parents)
     const stored = await this.#getStoredRecord(operations, id, parent)
@@ -92,7 +89,7 @@ export abstract class BaseController<M extends ResourceModel> {
   }
 
   /** Resolve partial queries so direct calls use the same defaults as registered routes. */
-  async list<D extends Domain>(c: ControllerContext<D>, input: QueryInput = {}, parents: ParentIds = {}) {
+  async list(c: RequestContext, input: QueryInput = {}, parents: ParentIds = {}) {
     const operations = this.getScopedOperations(c)
     const query = resolveListQuery(input, this.collection.comparableFields)
     const parent = await this.resolveAndVerifyParent(operations, parents)
@@ -106,7 +103,7 @@ export abstract class BaseController<M extends ResourceModel> {
    * Validate the whole record but replace only submitted fields so untouched transforms never run twice.
    * Keep the original snapshot for the datastore to detect concurrent writes during validation.
    */
-  async update<D extends Domain>(c: ControllerContext<D>, id: string, input: unknown, parents: ParentIds = {}) {
+  async update(c: RequestContext, id: string, input: unknown, parents: ParentIds = {}) {
     const operations = this.getScopedOperations(c)
     const parent = await this.resolveAndVerifyParent(operations, parents)
     const stored = await this.#getStoredRecord(operations, id, parent)
@@ -128,7 +125,7 @@ export abstract class BaseController<M extends ResourceModel> {
   }
 
   /** Verify membership before deleting a child because the datastore deletes by tenant and ID alone. */
-  async delete<D extends Domain>(c: ControllerContext<D>, id: string, parents: ParentIds = {}) {
+  async delete(c: RequestContext, id: string, parents: ParentIds = {}) {
     const operations = this.getScopedOperations(c)
     const parent = await this.resolveAndVerifyParent(operations, parents)
 

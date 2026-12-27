@@ -1,79 +1,66 @@
 import assert from 'node:assert/strict'
 import { Hono } from 'hono'
 
-import { domain } from '#middleware'
-import { ConfigurationError, ConnectionError, FineServer } from '#server'
+import type { ServerEnv } from '#middleware'
+import { createSqliteDatastore } from '#datastores'
+import { JsonApiResponse, TenantResource } from '#models'
+import { ConnectionError, FineServer } from '#server'
 
-await assert.rejects(new FineServer().open(), { name: ConfigurationError.name, message: /resolveDomain/ })
-
-const blue = { hostname: 'blue.test.example', plan: 'basic' }
-const green = { hostname: 'green.test.example', plan: 'premium' }
-const domains = new Map([blue, green].map((record) => [record.hostname, record]))
-const lookups: string[] = []
-const app = new FineServer({
-  strict: false,
-  resolveDomain: async (hostname) => {
-    lookups.push(hostname)
-
-    return domains.get(hostname)
-  },
-})
+const app = new FineServer({ strict: false, authorizeTenants: () => true })
 
 app.use(async (c, next) => {
   await next()
-  c.header('plan', c.get('domain')?.plan ?? 'missing')
+  c.header('tenant-name', c.var.tenant?.name ?? 'missing')
 })
-app.get('/record', (c) => c.json(c.get('domain')))
+app.get('/record', (c) => c.json(c.var.tenant))
 
-const child = new Hono<{ Variables: { domain: typeof blue | undefined } }>()
+const child = new Hono<ServerEnv>()
 const ready = Promise.withResolvers<void>()
 
 child.post('/record', async (c) => {
-  if (c.var.domain?.hostname === blue.hostname) await ready.promise
+  if (c.var.tenant?.domain === 'blue.test.example') await ready.promise
   else ready.resolve()
 
-  return c.json(c.get('domain'))
+  return c.json(c.var.tenant)
 })
 app.route('/child', child)
 
-const restricted = new Hono().use(domain(() => undefined))
-
-restricted.get('/', (c) => c.text('restricted'))
-app.route('/restricted', restricted)
-
-const inner = new Hono().use(domain((hostname) => ({ hostname, region: 'west' })))
-
-inner.get('/', (c) => c.text(c.var.domain?.region ?? 'missing'))
-app.route('/inner', inner)
-
 await app.open()
 
+/** Register through the deployment API so requests must resolve the persisted tenant. */
+async function register(name: string) {
+  const result = await app.request('https://deployment.test.example/tenants', {
+    method: 'POST',
+    body: JSON.stringify({ name, domain: `${name.toLowerCase()}.test.example` }),
+  })
+
+  assert.equal(result.status, 201)
+
+  return JsonApiResponse.extend({ data: TenantResource }).parse(await result.json()).data
+}
+
+const blue = await register('Blue')
+const green = await register('Green')
 const response = await app.request('https://BLUE.test.example:3000/record/?domain=green.test.example', {
-  headers: { 'X-Forwarded-Host': green.hostname },
+  headers: { 'X-Forwarded-Host': green.domain },
 })
 
-assert.equal(response.headers.get('plan'), 'basic')
+assert.equal(response.headers.get('tenant-name'), 'Blue')
 assert.deepEqual(await response.json(), blue)
-assert.deepEqual(lookups, [blue.hostname])
 
 /** Unserved domains must not reach application middleware or expose the query string. */
 async function assertUnserved(hostname: string) {
   const result = await app.request(`https://${hostname}/record?private=value`)
 
   assert.equal(result.status, 404)
-  assert.equal(result.headers.get('plan'), null)
+  assert.equal(result.headers.get('tenant-name'), null)
   assert.deepEqual(await result.json(), {
     errors: [{ status: 404, title: 'Not Found', detail: 'GET /record not found' }],
   })
 }
 
-await assertUnserved('unknown.test.example')
-domains.set('wrong.test.example', blue)
-await assertUnserved('wrong.test.example')
-
-lookups.length = 0
-
 for (const host of [
+  'unknown.test.example',
   'test.example',
   'docs.test.example',
   'deployment.test.example',
@@ -83,11 +70,10 @@ for (const host of [
 ]) {
   await assertUnserved(host)
 }
-assert.deepEqual(lookups, [])
 
 const overlapping = await Promise.all(
-  [blue, green].map(async ({ hostname }) => {
-    const result = await app.request(`https://${hostname}/child/record`, {
+  [blue, green].map(async ({ domain }) => {
+    const result = await app.request(`https://${domain}/child/record`, {
       method: 'POST',
       body: JSON.stringify({ domain: 'wrong.test.example' }),
     })
@@ -97,23 +83,14 @@ const overlapping = await Promise.all(
 )
 
 assert.deepEqual(overlapping, [blue, green])
-assert.deepEqual(lookups, [blue.hostname, green.hostname])
-// An outer registration must not bypass a routed app's own registry.
-assert.equal((await app.request('https://blue.test.example/restricted/')).status, 404)
-// A routed app can resolve a different record shape for the same hostname.
-const nested = await app.request('https://blue.test.example/inner')
-
-assert.equal(await nested.text(), 'west')
-assert.equal(nested.headers.get('plan'), 'basic')
-
-domains.delete(green.hostname)
-await assertUnserved(green.hostname)
+assert.equal((await app.request('https://green.test.example/tenant', { method: 'DELETE' })).status, 204)
+await assertUnserved(green.domain)
 
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch })
 
 try {
   const url = new URL('/record', server.url)
-  const headers = { Host: 'BLUE.TEST.EXAMPLE:3000', 'X-Forwarded-Host': green.hostname }
+  const headers = { Host: 'BLUE.TEST.EXAMPLE:3000', 'X-Forwarded-Host': green.domain }
 
   assert.deepEqual(await (await fetch(url, { headers })).json(), blue)
   assert.equal((await fetch(url, { headers: { Host: 'bad:port' } })).status, 400)
@@ -126,9 +103,20 @@ for (const [error, status] of [
   [new ConnectionError(500, 'secret'), 503],
   [new Error('secret'), 500],
 ] as const) {
+  const datastore = createSqliteDatastore(':memory:')
   const failing = new FineServer({
-    resolveDomain: async () => {
-      throw error
+    datastore: {
+      ...datastore,
+      /** Fail the registry read without blocking datastore setup. */
+      getScopedOperations(owner) {
+        return {
+          ...datastore.getScopedOperations(owner),
+          /** Simulate an unavailable tenant registry. */
+          async list() {
+            throw error
+          },
+        }
+      },
     },
   })
 
@@ -139,11 +127,20 @@ for (const [error, status] of [
   assert.equal(result.headers.get('X-Request-Id'), 'lookup')
   assert.doesNotMatch(await result.text(), /secret/)
   await failing.close()
+  await datastore.close()
 }
 
 const { default: example } = await import('../../../examples/04-deployment-modes.ts')
+const database = example.datastore
 
 assert.equal(await (await example.request('https://blue.test.example/')).text(), 'Hello Blue!')
 assert.equal(await (await example.request('https://green.test.example/')).text(), 'Hello Green!')
 assert.equal((await example.request('https://unknown.test.example/')).status, 404)
+const unauthorized = await example.request('https://deployment.test.example/tenants', {
+  method: 'POST',
+  body: JSON.stringify({ name: 'Third', domain: 'third.test.example' }),
+})
+
+assert.equal(unauthorized.status, 403)
 await example.close()
+await database.close()
