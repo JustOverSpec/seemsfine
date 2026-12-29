@@ -8,7 +8,10 @@ export const UniqueOptions = z.strictObject({
   name: z.string().regex(/\S/).optional(),
   /** Set to false to treat ASCII case variants as duplicates. Comparisons are case-sensitive by default. */
   caseSensitive: z.boolean().optional(),
-  /** Match every condition exactly. Check entries directly because Zod records omit literal __proto__ keys. */
+  /**
+   * Apply the unique key only when every condition matches. Check the entries directly because Zod
+   * records omit literal __proto__ keys. Dropping a condition would extend the rule to unintended rows.
+   */
   where: z
     .custom<Readonly<Record<string, z.infer<typeof scalar>>>>(
       (value) =>

@@ -31,17 +31,23 @@ function isPlainName(field: string) {
 }
 
 /**
- * Allow comparisons only when non-null values share a supported type, so filters have one interpretation.
+ * Only compare visible model fields. A filter on an omitted field could reveal
+ * its stored value through the number of matches.
+ *
+ * Require one interpretation for every non-null branch. A nullable date still supports date comparisons,
+ * but a date mixed with ordinary strings supports only string comparisons. An unknown branch rules out
+ * the field because the datastore cannot choose a comparison that works for every value.
+ *
  * Wait until referenced schemas exist because Zod remembers a failed lazy lookup.
  */
-export function comparableFields(model: z.ZodObject, queryFields: ReadonlySet<string>): ComparableFields {
+export function comparableFields(model: z.ZodObject, visibleFields: ReadonlySet<string>): ComparableFields {
   const fields = new Map<string, FieldType>()
 
   // Ignore application metadata because it can override a type or move it into a named definition.
   const options = { io: 'output', unrepresentable: 'any', metadata: z.registry<z.core.GlobalMeta>() } as const
 
   for (const [field, schema] of Object.entries(model.shape)) {
-    if (!queryFields.has(field) || !isPlainName(field)) continue
+    if (!visibleFields.has(field) || !isPlainName(field)) continue
 
     try {
       const json = z.toJSONSchema(schema, {

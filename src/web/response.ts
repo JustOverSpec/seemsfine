@@ -55,7 +55,11 @@ export const ErrorResponse = z.object({
 
 export type ErrorResponse = z.infer<typeof ErrorResponse>
 
-/** Include page counts and navigation links so clients can traverse results without calculating offsets. */
+/**
+ * Build navigation from the filtered total, even if the requested page returned no records.
+ * For an empty collection the count is zero, but page numbers start at one. Link first and last
+ * to page one so clients can follow either link without sending an invalid page number.
+ */
 function describePage(url: URL, page: Page, totalItems: number) {
   const totalPages = Math.ceil(totalItems / page.size)
   const hasNextPage = page.number < totalPages
@@ -64,7 +68,7 @@ function describePage(url: URL, page: Page, totalItems: number) {
   const prev = Math.min(page.number - 1, totalPages)
   const hasPrevPage = prev > 0
 
-  /** Addresses another page with the same path and query, so that parameters the app itself uses are kept. */
+  /** Replace only the page values so repeated application parameters survive each navigation step. */
   function link(number: number) {
     const query = new URLSearchParams(url.search)
 
@@ -86,14 +90,14 @@ function describePage(url: URL, page: Page, totalItems: number) {
   }
 }
 
-/** Select from the validated output so fields can never restore a hidden value. */
-export function selectFields(record: ResourceResponse['data'], fields: ReadonlySet<string> | undefined) {
-  if (!fields) return record
+/** Select keys before reading values so a hidden getter cannot fail an otherwise valid response. */
+export function selectFields(record: ResourceResponse['data'], fields: ReadonlySet<string>) {
+  const keys = Object.keys(record).filter((key) => fields.has(key))
 
-  return Object.fromEntries(Object.entries(record).filter(([key]) => fields.has(key)))
+  return Object.fromEntries(keys.map((key) => [key, record[key]]))
 }
 
-/** Wrap validated output directly so application transforms cannot change the same value twice. */
+/** Keep the response envelope independent of the selected model fields. */
 export function resourceResponse(data: ResourceResponse['data']): ResourceResponse {
   return { data }
 }

@@ -4,8 +4,16 @@ import { ConstraintViolationError } from '#errors'
 import { Relationship } from '../datastore.ts'
 import { buildFieldPath, encodeName, query, quoteSqlText, validateIdentifier } from './sql.ts'
 
-/** Require text IDs on existing rows and new writes so SQLite cannot coerce a number into a matching key. */
-function buildInvalidTargetPredicate(rule: Relationship) {
+/**
+ * Build the condition that identifies a broken link. SQLite's json_type returns SQL NULL for a
+ * missing field and the text 'null' for an explicit JSON null. Exempt those cases independently
+ * so an optional field can still reject null and a required field can still allow it.
+ *
+ * A link must resolve to a text ID under the same owner. New or reassigned links also require
+ * an enabled target. Old records may lack the flag, and disabling a target must leave existing
+ * links valid when the application reinstalls its rules.
+ */
+function buildInvalidTargetPredicate(rule: Relationship, usage: 'existing' | 'write') {
   const path = quoteSqlText(buildFieldPath(rule.field))
   const type = `json_type(NEW.document, ${path})`
   const checks = []
@@ -16,15 +24,23 @@ function buildInvalidTargetPredicate(rule: Relationship) {
     SELECT 1 FROM fine_records AS target
     WHERE target.collection = ${quoteSqlText(validateIdentifier(rule.target))} AND target.owner = NEW.owner
       AND ${type} = 'text' AND target.id = NEW.document ->> ${path}
+      ${usage === 'write' ? "AND coalesce(json_type(target.document, '$.enabled'), 'true') = 'true'" : ''}
   )`)
 
   return checks.join(' AND ')
 }
 
 /**
- * Read the whole cascade before any action can remove a restricting row. SQLite can fire sibling
- * triggers in either order. Persist the edges so every connection sees the same graph even when
- * only some source collections are reconfigured. UNION visits each reachable record once.
+ * Check the whole cascade before SQLite runs any deletion actions. For example, deleting a salon
+ * might cascade to both bookings and payments, while each payment protects its booking. Deleting
+ * payments first would hide the restriction and make the result depend on sibling trigger order.
+ *
+ * Start at the requested row and follow cascades within its owner. A restrict edge marks a blocked
+ * row and stops that branch. UNION deduplicates each collection, ID and blocked state so cycles end
+ * and a row reached by both policies still blocks the delete. Clearing a nullable link leaves its
+ * row alive, so setNull edges stay out of this search.
+ *
+ * Persist the edges so every connection sees the same graph when only some sources are reconfigured.
  */
 function prepareDeleteGuard(db: Database) {
   db.run(`CREATE TABLE IF NOT EXISTS fine_relationships (
@@ -52,7 +68,14 @@ function prepareDeleteGuard(db: Database) {
     END`)
 }
 
-/** Cascade before clearing nullable links so only surviving records need updates, with one write per record. */
+/**
+ * Group actions for each source and target in one trigger so a cascade runs before any setNull
+ * updates for that pair. A row that matches both policies disappears without an intermediate write.
+ *
+ * One surviving row can hold several links to the same collection. NULLIF clears just the IDs that
+ * matched the deleted row. json_replace leaves absent optional fields absent and updates all matching
+ * links together so the row never passes through a partially cleared state.
+ */
 function buildDeleteTriggers(source: string, prefix: string, rules: readonly Relationship[]) {
   const triggers = []
 
@@ -86,7 +109,14 @@ function buildDeleteTriggers(source: string, prefix: string, rules: readonly Rel
   return triggers
 }
 
-/** Group triggers by source so replacing its rules leaves other collections’ links to the same target intact. */
+/**
+ * Name triggers after the collection declaring the links so replacing its rules leaves other sources
+ * intact. Check that stored links still resolve during installation. Require an enabled target only
+ * when inserting or changing a link so unrelated writes can preserve links to disabled records.
+ *
+ * A parent ID determines which route owns the record. Reject any change to that ID even when the
+ * proposed parent exists. Ordinary references can move as long as the new target is available.
+ */
 function buildRelationshipDefinitions(source: string, input: readonly Relationship[]) {
   const prefix = `fine_links_${encodeName(validateIdentifier(source))}_`
   const { success, data: rules } = Relationship.array().safeParse(input)
@@ -98,7 +128,7 @@ function buildRelationshipDefinitions(source: string, input: readonly Relationsh
   ) {
     throw new TypeError(`Invalid relationships for ${source}`)
   }
-  const checks = rules.map(buildInvalidTargetPredicate).join(' OR ')
+  const checks = rules.map((rule) => buildInvalidTargetPredicate(rule, 'existing')).join(' OR ')
   const triggers = new Set(buildDeleteTriggers(source, prefix, rules))
   const parent = rules.find((rule) => rule.parent)
 
@@ -111,15 +141,16 @@ function buildRelationshipDefinitions(source: string, input: readonly Relationsh
   }
 
   if (checks) {
-    // A cascading delete may still be clearing a second link on the same row. Only changed links need a new lookup.
-    const updates = rules.map((rule) => {
+    // Check only changed links so disabled targets and pending cascades cannot invalidate unrelated updates.
+    const inserts = rules.map((rule) => buildInvalidTargetPredicate(rule, 'write'))
+    const updates = rules.map((rule, index) => {
       const path = quoteSqlText(buildFieldPath(rule.field))
 
-      return `OLD.document -> ${path} IS NOT NEW.document -> ${path} AND ${buildInvalidTargetPredicate(rule)}`
+      return `OLD.document -> ${path} IS NOT NEW.document -> ${path} AND ${inserts[index]}`
     })
 
     triggers.add(`CREATE TRIGGER ${prefix}insert BEFORE INSERT ON fine_records
-      WHEN NEW.collection = ${quoteSqlText(source)} AND (${checks})
+      WHEN NEW.collection = ${quoteSqlText(source)} AND (${inserts.join(' OR ')})
       BEGIN SELECT RAISE(ABORT, 'fine_missing_target'); END`)
     triggers.add(`CREATE TRIGGER ${prefix}update BEFORE UPDATE ON fine_records
       WHEN NEW.collection = ${quoteSqlText(source)} AND (${updates.join(' OR ')})
@@ -129,7 +160,14 @@ function buildRelationshipDefinitions(source: string, input: readonly Relationsh
   return { source, prefix, checks, triggers, rules }
 }
 
-/** Skip unchanged rules and recheck changes under a write lock so concurrent installers cannot act on stale rules. */
+/**
+ * Skip the write lock on startup when all triggers already match. If anything differs, another
+ * connection may have installed rules since the first read. Start an immediate transaction and
+ * compare again before deciding which triggers to replace.
+ *
+ * Check existing rows, replace the delete guard's edges and install triggers in that transaction.
+ * A broken link in any collection rolls back the entire change, including earlier collections.
+ */
 export function enforceRelationships(db: Database, collections: ReadonlyMap<string, readonly Relationship[]>) {
   const wanted = Array.from(collections, ([source, rules]) => buildRelationshipDefinitions(source, rules))
 

@@ -7,7 +7,7 @@ import { TenantResource } from '#models'
 import { ConnectionError, FineServer } from '#server'
 import { ResourceResponse } from '#web'
 
-const app = new FineServer({ strict: false, authorizeTenants: () => true })
+const app = new FineServer({ strict: false })
 
 app.use(async (c, next) => {
   await next()
@@ -19,6 +19,7 @@ const child = new Hono<ServerEnv>()
 const ready = Promise.withResolvers<void>()
 
 child.post('/record', async (c) => {
+  // Hold Blue until Green enters the same route to expose any tenant state shared between requests.
   if (c.var.tenant?.domain === 'blue.test.example') await ready.promise
   else ready.resolve()
 
@@ -108,7 +109,7 @@ for (const [error, status] of [
   const failing = new FineServer({
     datastore: {
       ...datastore,
-      /** Fail the registry read without blocking datastore setup. */
+      /** Override only the registry lookup so the error reaches request handling after startup. */
       getScopedOperations(owner) {
         return {
           ...datastore.getScopedOperations(owner),
@@ -137,11 +138,12 @@ const database = example.datastore
 assert.equal(await (await example.request('https://blue.test.example/')).text(), 'Hello Blue!')
 assert.equal(await (await example.request('https://green.test.example/')).text(), 'Hello Green!')
 assert.equal((await example.request('https://unknown.test.example/')).status, 404)
-const unauthorized = await example.request('https://deployment.test.example/tenants', {
+const registration = await example.request('https://deployment.test.example/tenants', {
   method: 'POST',
   body: JSON.stringify({ name: 'Third', domain: 'third.test.example' }),
 })
 
-assert.equal(unauthorized.status, 403)
+assert.equal(registration.status, 201)
+assert.equal(await (await example.request('https://third.test.example/')).text(), 'Hello Third!')
 await example.close()
 await database.close()

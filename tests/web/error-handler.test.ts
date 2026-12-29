@@ -8,7 +8,6 @@ import {
   ConstraintViolationError,
   FineServer,
   InputValidationError,
-  OutputValidationError,
   PreconditionFailedError,
   QueryError,
   RecordNotFoundError,
@@ -53,7 +52,6 @@ test.each([
   new SyntaxError('private template'),
   invalidOutput.error,
   new ConfigurationError(500, 'private config', 'secret'),
-  new OutputValidationError(),
   new QueryError(500, 'private SQL', { password: 'secret' }),
   new HTTPException(500, { message: 'private message' }),
 ])('case %# keeps server diagnostics private', async (error) => {
@@ -164,6 +162,7 @@ test('an HTTP server failure keeps Retry-After and hides the original body', asy
   })
 })
 
+// Run the connection failure in a child process so the exit option can terminate it without ending the suite.
 test.each(['respond', 'exit'])('a request-time connection failure follows the %s policy', (action) => {
   const script = `
     import { FineServer } from 'seemsfine'
@@ -296,11 +295,17 @@ async function postUser(body: string) {
   return example.request('/users', { method: 'POST', body })
 }
 
-test('the example accepts valid JSON and returns parsed data', async () => {
+test('the example accepts names with padding and returns them unchanged', async () => {
   const response = await postUser('{"name":"  Ada  "}')
 
   expect(response.status).toBe(200)
-  expect(await response.json()).toEqual({ name: 'Ada' })
+  expect(await response.json()).toEqual({ name: '  Ada  ' })
+})
+
+test('the example rejects blank names', async () => {
+  const response = await postUser('{"name":"   "}')
+
+  expect(response.status).toBe(422)
 })
 
 test('the example reports malformed JSON without exposing the input', async () => {

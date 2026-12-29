@@ -23,7 +23,14 @@ function resolveOwnerKey(scope: DatastoreScope) {
 
 type StoredRow = { document: string }
 
-/** Check the serialized document so its ID and ownership cannot diverge from the row that stores it. */
+/**
+ * Bind the validated ID alongside the exact JSON that SQLite will store. A getter or toJSON can
+ * change the payload during serialization, so check the encoded identity and keep ownership in
+ * the row key alone.
+ *
+ * SQLite can reject deeply nested documents that JavaScript accepts. Ask its JSON parser before
+ * writing so a later filter, index or trigger never has to parse an unreadable record.
+ */
 function serialize(db: Database, record: DatastoreRecord) {
   let id: string
   let document: string
@@ -32,7 +39,6 @@ function serialize(db: Database, record: DatastoreRecord) {
     id = DatastoreRecord.parse(record).id
     document = JSON.stringify(record)
 
-    // A getter or toJSON can change the payload after validation. Never bind an ID from a later read.
     const stored = JSON.parse(document)
 
     if (stored.id !== id || Object.hasOwn(stored, 'tenantId')) throw new TypeError('Inconsistent record identity')
@@ -80,7 +86,11 @@ export class SqliteOperations implements DatastoreOperations {
     this.#requireRegistration = tenantOwned && config.deploymentMode === 'MULTI'
   }
 
-  /** Use a plain insert so a duplicate ID raises a conflict instead of overwriting the original record. */
+  /**
+   * Use INSERT so duplicate IDs raise a conflict. For tenant-owned records in Multi, check the
+   * registration in the same statement. If another connection deleted it after the request resolved
+   * its tenant, the SELECT yields no row and the insert leaves no orphan.
+   */
   readonly create: DatastoreOperations['create'] = async (collection, record) => {
     const db = this.#connection()
     const { id, document } = serialize(db, record)
@@ -88,7 +98,6 @@ export class SqliteOperations implements DatastoreOperations {
     const values = [validateIdentifier(collection), this.#owner, id, document]
 
     if (this.#requireRegistration) {
-      // Check the registration in the write itself. Another connection can delete it after request resolution.
       const result = query(() =>
         db
           .query(`${insert} SELECT ?, ?, ?, ? FROM fine_records WHERE collection = 'tenants' AND owner = ? AND id = ?`)
@@ -153,7 +162,11 @@ export class SqliteOperations implements DatastoreOperations {
     )
   }
 
-  /** Compare and replace in one statement so a stale writer cannot overwrite a newer document. */
+  /**
+   * Treat the original document as the version checked by this write. Callers must pass the full
+   * record they read, including legacy fields and key order, because SQLite compares serialized text.
+   * If the row is gone or its JSON has changed, the WHERE clause prevents a stale write.
+   */
   readonly update: DatastoreOperations['update'] = async (collection, next, expected) => {
     const db = this.#connection()
     const { id, document } = serialize(db, next)
@@ -167,7 +180,11 @@ export class SqliteOperations implements DatastoreOperations {
     return result.changes > 0
   }
 
-  /** Check every collection before committing a tenant deletion so even unregistered collections keep their owner. */
+  /**
+   * Delete a tenant registration inside a transaction so another writer cannot insert a record
+   * between the ownership check and commit. Check the whole table because retired collections can
+   * still hold tenant data. Throwing on a match rolls back the registration deletion.
+   */
   readonly delete: DatastoreOperations['delete'] = async (collection, id) => {
     const db = this.#connection()
     const statement = 'DELETE FROM fine_records WHERE collection = ? AND owner = ? AND id = ?'

@@ -4,13 +4,13 @@ import { z } from 'zod'
 
 import type { RequestContext } from 'seemsfine'
 import type { ParentIds } from 'seemsfine/controllers'
+import type { NamedResourceModel } from 'seemsfine/models'
 import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
 import { createSqliteDatastore } from 'seemsfine/datastores'
 import { NamedResource, Resource } from 'seemsfine/models'
 import { ListResponse, ResourceResponse } from 'seemsfine/web'
 
-const allow = { authorize: () => true }
 const Stylist = NamedResource.extend({ password: z.string() })
 const Booking = Resource.extend({ stylistId: z.uuid().nullish() })
 
@@ -31,13 +31,13 @@ async function create(app: FineServer, path: string, body: object) {
   return ResourceResponse.parse(await response.json()).data
 }
 
-test('a single booking expands an authorized stylist independently of primary field selection', async () => {
+test('a single booking expands a stylist independently of primary field selection', async () => {
   const app = new FineServer()
   const stylists = new Collection({ name: 'stylists', schema: Stylist })
   const bookings = new Collection({ name: 'bookings', schema: Booking, references: { stylistId: stylists } })
 
-  app.register(bookings, allow)
-  app.register(stylists, allow)
+  app.register(bookings)
+  app.register(stylists)
   await open(app)
   const stylist = await create(app, '/stylists', { name: 'Sarah', password: 'private' })
   const booking = await create(app, '/bookings', { stylistId: stylist.id })
@@ -63,7 +63,7 @@ test('a list includes a parent and an optional aliased reference and preserves t
     references: { stylistId: { collection: stylists, as: 'artist' } },
   })
 
-  for (const collection of [bookings, locations, stylists]) app.register(collection, allow)
+  for (const collection of [bookings, locations, stylists]) app.register(collection)
   await open(app)
   const site = await create(app, '/locations', { name: 'North' })
   const artist = await create(app, '/stylists', { name: 'Sarah' })
@@ -92,8 +92,8 @@ test('relationship fieldsets require an included alias and permitted target fiel
     references: { stylistId: { collection: stylists, as: 'artist' } },
   })
 
-  app.register(stylists, allow)
-  app.register(bookings, allow)
+  app.register(stylists)
+  app.register(bookings)
   await open(app)
 
   for (const path of ['/bookings', '/bookings/missing']) {
@@ -120,19 +120,24 @@ test('relationship fieldsets require an included alias and permitted target fiel
   }
 })
 
-test('include validates before lookup and treats hidden or replaced IDs like unknown relationships', async () => {
+test('include validates before lookup and treats omitted IDs like unknown relationships', async () => {
   const app = new FineServer()
   const staff = new Collection({ name: 'staff', schema: NamedResource })
   const schema = Booking.extend({ managerId: z.uuid() })
+
+  class BookingController extends Controller {
+    static readonly omit = ['managerId', 'stylistId']
+  }
+
   const bookings = new Collection({
     name: 'bookings',
     schema,
-    outputValidator: schema.omit({ managerId: true }).extend({ stylistId: z.uuid().transform(() => 'masked') }),
+    controller: BookingController,
     references: { stylistId: staff, managerId: staff },
   })
 
-  app.register(staff, allow)
-  app.register(bookings, allow)
+  app.register(staff)
+  app.register(bookings)
   await open(app)
 
   for (const path of ['/bookings', '/bookings/missing']) {
@@ -149,23 +154,30 @@ test('include validates before lookup and treats hidden or replaced IDs like unk
     }
   }
   expect((await app.request('/bookings?include=')).status).toBe(200)
+  const body = JSON.stringify({ managerId: crypto.randomUUID() })
+
+  expect((await app.request('/bookings', { method: 'POST', body })).status).toBe(404)
 })
 
-test('startup rejects unsafe expansion names and collisions with stored fields, output fields and other links', async () => {
+test('startup rejects unsafe expansion names and collisions with hidden fields, visible fields and other links', async () => {
   const staff = new Collection({ name: 'staff', schema: NamedResource })
-  const schema = Booking.extend({ stylist: z.string(), otherId: z.uuid() })
+  const schema = Booking.extend({ stylist: z.string(), visible: z.string(), otherId: z.uuid() })
+
+  class BookingController extends Controller {
+    static readonly omit = ['stylist']
+  }
 
   for (const alias of [undefined, '', 'constructor', '__proto__', 'other', 'visible', 'a.b', 'a,b']) {
     const app = new FineServer()
     const bookings = new Collection({
       name: 'bookings',
       schema,
-      outputValidator: schema.omit({ stylist: true }).extend({ visible: z.string() }),
+      controller: BookingController,
       references: { stylistId: { collection: staff, as: alias }, otherId: staff },
     })
 
-    app.register(staff, allow)
-    app.register(bookings, allow)
+    app.register(staff)
+    app.register(bookings)
     try {
       await expect(app.open()).rejects.toThrow(/inclusion name/i)
     } finally {
@@ -174,25 +186,54 @@ test('startup rejects unsafe expansion names and collisions with stored fields, 
   }
 })
 
-test('a denied target read rejects the entire request, including empty lists and null references', async () => {
+test('empty lists and null references need no target GET while populated links still run target middleware', async () => {
   const app = new FineServer()
   const stylists = new Collection({ name: 'stylists', schema: NamedResource })
   const bookings = new Collection({ name: 'bookings', schema: Booking, references: { stylistId: stylists } })
 
-  app.register(stylists, { authorize: (_, action) => action !== 'read' })
-  app.register(bookings, allow)
+  app.use('/stylists/:id', async (c) => c.body(null, 403))
+  app.register(stylists)
+  app.register(bookings)
   await open(app)
-  expect((await app.request('/bookings?include=stylist')).status).toBe(403)
+  expect(await (await app.request('/bookings?include=stylist')).json()).toMatchObject({ data: [] })
   const empty = await create(app, '/bookings', {})
 
-  expect((await app.request(`/bookings/${empty.id}?include=stylist`)).status).toBe(403)
+  expect(await (await app.request(`/bookings/${empty.id}?include=stylist`)).json()).toEqual({
+    data: { ...empty, stylist: null },
+  })
   const stylist = await create(app, '/stylists', { name: 'Sarah' })
 
   await create(app, '/bookings', { stylistId: stylist.id })
   expect((await app.request('/bookings?include=stylist&fields[stylist]=')).status).toBe(403)
 })
 
-test('multiple links batch each target once and run its custom GET and output policy once per distinct ID', async () => {
+test('a failing target GET reports a private server error for direct and included reads', async () => {
+  class Stylists extends Controller<NamedResourceModel> {
+    /** Simulate a real lookup failure after the source link has already been verified. */
+    override async get(): Promise<never> {
+      throw new Error('Private lookup failure')
+    }
+  }
+  const app = new FineServer()
+  const stylists = new Collection({ name: 'stylists', schema: NamedResource, controller: Stylists })
+
+  app.register(stylists)
+  app.register(new Collection({ name: 'bookings', schema: Booking, references: { stylistId: stylists } }))
+  await open(app)
+  const stylist = await create(app, '/stylists', { name: 'Sarah' })
+  const booking = await create(app, '/bookings', { stylistId: stylist.id })
+
+  for (const path of [`/stylists/${stylist.id}`, `/bookings/${booking.id}?include=stylist`]) {
+    const response = await app.request(path)
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({
+      errors: [{ status: 500, title: 'Internal Server Error', detail: 'An unexpected error occurred' }],
+    })
+  }
+})
+
+test('multiple links batch each target once and run its custom GET once per distinct ID', async () => {
   const store = createSqliteDatastore(':memory:')
   const app = new FineServer({ datastore: store })
   const calls: string[] = []
@@ -218,7 +259,9 @@ test('multiple links batch each target once and run its custom GET and output po
 
     return operations
   })
-  class PersonController extends Controller<typeof NamedResource> {
+  class PersonController extends Controller<NamedResourceModel> {
+    static readonly omit = ['id', 'enabled', 'createdAt', 'updatedAt', 'description']
+
     /** Mark each name and record each read to check that inclusion runs the override once per person. */
     override async get(c: RequestContext, id: string) {
       const person = await super.get(c, id)
@@ -232,7 +275,6 @@ test('multiple links batch each target once and run its custom GET and output po
     name: 'people',
     schema: NamedResource,
     controller: PersonController,
-    outputValidator: z.object({ name: z.string().transform((name) => `${name}?`) }),
   })
   const shifts = new Collection({
     name: 'shifts',
@@ -240,8 +282,8 @@ test('multiple links batch each target once and run its custom GET and output po
     references: { staffId: people, leadId: people },
   })
 
-  app.register(people, allow)
-  app.register(shifts, allow)
+  app.register(people)
+  app.register(shifts)
   onTestFinished(async () => {
     await app.close()
     await store.close()
@@ -259,20 +301,20 @@ test('multiple links batch each target once and run its custom GET and output po
 
   expect(response.status).toBe(200)
   expect(ListResponse.parse(await response.json()).data).toEqual([
-    { ...first, staff: { name: 'Alice!?' }, lead: {} },
-    { ...second, staff: { name: 'Bob!?' }, lead: {} },
+    { ...first, staff: { name: 'Alice!' }, lead: {} },
+    { ...second, staff: { name: 'Bob!' }, lead: {} },
   ])
   expect(calls).toEqual(['people:2'])
   expect(reads.sort()).toEqual([alice, bob].sort())
 })
 
-test('nested targets use their own ancestor path and the caller credentials for read authorization', async () => {
+test('nested targets use their own ancestor path and the caller credentials in application middleware', async () => {
   const app = new FineServer()
   const salons = new Collection({ name: 'salons', schema: NamedResource, path: '/sites' })
   const teams = new Collection({ name: 'teams', schema: NamedResource, parent: salons })
   const reads: ParentIds[] = []
 
-  class StaffController extends Controller<typeof NamedResource> {
+  class StaffController extends Controller<NamedResourceModel> {
     /** Capture the forwarded ancestry so the test can distinguish target IDs from source parameters. */
     override async get(c: RequestContext, id: string, parents: ParentIds = {}) {
       if (c.req.header('omit-parents')) return super.get(c, id)
@@ -286,17 +328,19 @@ test('nested targets use their own ancestor path and the caller credentials for 
   const visits = new Collection({ name: 'visits', schema: Booking, references: { stylistId: staff } })
   let expected = ''
 
-  app.register(staff, {
-    authorize: (c, action) =>
-      action === 'create' ||
-      (action === 'read' &&
-        c.req.path === expected &&
-        c.req.header('authorization') === 'Bearer allowed' &&
-        !c.req.header('if-none-match') &&
-        c.req.param('id') === expected.split('/').at(-1)),
+  app.use(`${staff.path}/:id`, async (c, next) => {
+    if (
+      c.req.path !== expected ||
+      c.req.header('authorization') !== 'Bearer allowed' ||
+      c.req.header('if-none-match') ||
+      c.req.param('id') !== expected.split('/').at(-1)
+    )
+      return c.body(null, 403)
+
+    return next()
   })
 
-  for (const collection of [visits, teams, salons]) app.register(collection, allow)
+  for (const collection of [staff, visits, teams, salons]) app.register(collection)
   await open(app)
   const salon = await create(app, '/sites', { name: 'North' })
   const team = await create(app, `/sites/${salon.id}/teams`, { name: 'Day shift' })
@@ -322,7 +366,7 @@ test('nested targets use their own ancestor path and the caller credentials for 
   }
 })
 
-test('target middleware cannot observe a raw prefetched record or bypass authorization', async () => {
+test('target middleware cannot observe a raw prefetched record or bypass the target handler', async () => {
   const app = new FineServer()
   const stylists = new Collection({ name: 'stylists', schema: Stylist })
   const bookings = new Collection({ name: 'bookings', schema: Booking, references: { stylistId: stylists } })
@@ -333,8 +377,8 @@ test('target middleware cannot observe a raw prefetched record or bypass authori
     await next()
     exposed = Object.hasOwn(c.var, 'included')
   })
-  app.register(stylists, allow)
-  app.register(bookings, allow)
+  app.register(stylists)
+  app.register(bookings)
   await open(app)
   const stylist = await create(app, '/stylists', { name: 'Sarah', password: 'private' })
 
@@ -351,12 +395,13 @@ test('mounted applications deny inclusion without bypassing host middleware or b
   const staff = new Collection({ name: 'staff', schema: NamedResource })
   const bookings = new Collection({ name: 'bookings', schema: Booking, references: { stylistId: staff } })
 
-  app.register(staff, allow)
-  app.register(bookings, allow)
+  app.register(staff)
+  app.register(bookings)
   await open(app)
   const stylist = await create(app, '/staff', { name: 'Sarah' })
   const booking = await create(app, '/bookings', { stylistId: stylist.id })
 
+  // Mount at the root too. Identical paths can hide the fact that internal GETs skip the outer middleware.
   for (const prefix of ['/api', '']) {
     const host = new Hono()
 
@@ -373,14 +418,14 @@ test('mounted applications deny inclusion without bypassing host middleware or b
 
 test('reusing parent options preserves the original route, inclusion name and deletion policy', async () => {
   const app = new FineServer()
-  const sites = new Collection({ name: 'sites', schema: NamedResource })
+  const sites = new Collection({ name: 'sites', schema: NamedResource, deletable: true })
   const teams = new Collection({ name: 'teams', schema: NamedResource })
   const parent = { collection: sites, as: 'location', onDelete: 'restrict' as const }
   const staff = new Collection({ name: 'staff', schema: NamedResource, parent })
 
   Object.assign(parent, { collection: teams, as: 'team', onDelete: 'cascade' })
 
-  for (const collection of [sites, teams, staff]) app.register(collection, allow)
+  for (const collection of [sites, teams, staff]) app.register(collection)
   await open(app)
   const location = await create(app, '/sites', { name: 'North' })
   const path = `/sites/${location.id}`

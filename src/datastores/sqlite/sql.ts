@@ -27,7 +27,14 @@ export function quoteSqlText(text: string) {
   return `'${text.replaceAll("'", "''")}'`
 }
 
-/** Map SQLite and relationship trigger failures to public errors without exposing stored values. */
+/**
+ * Translate known SQLite failures into public errors without exposing stored values. Relationship
+ * triggers supply fixed messages. A unique expression index carries the encoded constraint name or
+ * field list between the collection prefix and the optional definition hash.
+ *
+ * Keep unrecognized SQLite errors as causes for server diagnostics. Application errors raised
+ * inside a transaction already have their own meaning and must pass through unchanged.
+ */
 export function query<T>(operation: () => T): T {
   try {
     return operation()

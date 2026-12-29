@@ -39,7 +39,11 @@ export type QueryParams = z.infer<typeof QueryParams>
 /** Allow partial page options so direct callers can use defaults without accepting URL strings. */
 export type QueryInput = Omit<z.input<typeof QueryParams>, 'page'> & { page?: Partial<Page> }
 
-/** Check filters against the stored type so callers cannot force date comparisons on ordinary strings. */
+/**
+ * Use the collection's field type to interpret the comparison. An ISO timestamp and a plain string have
+ * the same JavaScript type, but only the timestamp supports chronological range filters. Reject a caller's
+ * conflicting format before it can change which operators the datastore accepts.
+ */
 export function resolveFilter(filter: ListFilter, type: FieldType | undefined) {
   const format = isTemporal(type) ? type : undefined
 
@@ -63,7 +67,11 @@ export function repeatedFilter(seen: Set<string>, { field, operator = 'eq' }: Pi
   return false
 }
 
-/** Apply defaults and validate again because direct calls can omit options and overrides can change a parsed query. */
+/**
+ * Direct calls can omit options, and a controller override can change a query after the HTTP layer parses
+ * it. Resolve the field formats again before validating operators, then check the complete query for
+ * repeated filters and unsupported sort fields. This keeps both entry points subject to the same rules.
+ */
 export function resolveListQuery(input: QueryInput, fields: ComparableFields): QueryParams {
   if (Array.isArray(input?.filters)) {
     const filters = input.filters.map((filter) => {

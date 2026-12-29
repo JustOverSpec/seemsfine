@@ -226,6 +226,8 @@ test.each([true, false])(
       ['bookings', [salon]],
     ]
 
+    // The payment protects the booking but would itself disappear in the salon cascade.
+    // Reverse registration to catch a delete that succeeds only when the payment disappears first.
     await store.enforceRelationships(new Map(paymentsFirst ? rules : rules.reverse()))
 
     for (const records of [blue, green]) {
@@ -246,3 +248,39 @@ test.each([true, false])(
     expect(await blue.get('bookings', 'b')).toBeNull()
   },
 )
+
+test('new references and parents require an enabled target, including on reassignment', async () => {
+  await store.enforceRelationships(
+    new Map([
+      ['bookings', [customer]],
+      ['notes', [{ ...customer, parent: true }]],
+    ]),
+  )
+  await solo.create('customers', { id: 'disabled', enabled: false })
+  await solo.create('customers', { id: 'legacy' })
+  const booking = { id: 'b', customerId: 'legacy' }
+  const unavailable = { id: 'b', customerId: 'disabled' }
+
+  await expect(solo.create('bookings', unavailable)).rejects.toBeInstanceOf(RecordNotFoundError)
+  await expect(solo.create('notes', unavailable)).rejects.toBeInstanceOf(RecordNotFoundError)
+  await solo.create('bookings', booking)
+  await expect(solo.update('bookings', unavailable, booking)).rejects.toBeInstanceOf(RecordNotFoundError)
+  expect(await solo.get('bookings', 'b')).toEqual(booking)
+})
+
+test('existing links survive target disablement, unrelated updates and reinstallation of relationship rules', async () => {
+  const active = { id: 'a', enabled: true }
+  const disabled = { ...active, enabled: false }
+  const booking = { id: 'b', customerId: 'a' }
+  const changed = { ...booking, note: 'follow up' }
+
+  await store.enforceRelationships(new Map([['bookings', [customer]]]))
+  await solo.create('customers', active)
+  await solo.create('bookings', booking)
+  await solo.update('customers', disabled, active)
+  expect(await solo.update('bookings', changed, booking)).toBeTrue()
+  // Force a fresh integrity check to verify that a disabled target still satisfies an existing link.
+  await store.enforceRelationships(new Map([['bookings', [{ ...customer, required: false }]]]))
+  expect(await solo.get('bookings', 'b')).toEqual(changed)
+  await expect(solo.create('bookings', { ...booking, id: 'other' })).rejects.toBeInstanceOf(RecordNotFoundError)
+})

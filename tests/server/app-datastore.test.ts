@@ -68,7 +68,7 @@ test.each(['SOLO', 'MULTI'])('%s opens the configured path only when needed', (m
     import { createSqliteDatastore } from 'seemsfine/datastores'
     await assert.rejects(new FineServer().open(), ConnectionError)
     const datastore = createSqliteDatastore(':memory:')
-    const app = new FineServer({ datastore, authorizeTenants: () => true })
+    const app = new FineServer({ datastore })
     app.get('/', async c => {
       await app.datastore.ping()
       return c.text(c.var.tenant?.domain ?? 'solo')
@@ -221,6 +221,8 @@ test('closing during startup prevents publication and releases the connection on
   const pending = Promise.withResolvers<datastores.Datastore>()
   const first = createSqliteDatastore(':memory:')
   const second = createSqliteDatastore(':memory:')
+  // Hold startup and connection cleanup independently. This exposes the interval where the first
+  // connection exists but must stay unpublished, and a queued reopen must wait for cleanup.
   const release = Promise.withResolvers<void>()
   const close = spyOn(first, 'close').mockImplementationOnce(() => release.promise)
   const opening = spyOn(datastores, 'openDatastore').mockReturnValueOnce(pending.promise).mockResolvedValueOnce(second)
@@ -271,6 +273,7 @@ test('closing a failed opening does not clear the next attempt', async () => {
     .mockResolvedValueOnce(connection)
 
   try {
+    // Queue the retry before rejecting the original promise so its failure handler runs with a new opening pending.
     const failed = app.open()
     const closed = app.close()
     const retry = app.open()

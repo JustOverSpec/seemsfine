@@ -6,16 +6,15 @@ import { NamedResource } from 'seemsfine/models'
 import { ResourceResponse } from 'seemsfine/web'
 
 const locations = new Collection({ name: 'locations', schema: NamedResource })
-const bookings = new Collection({ name: 'bookings', schema: NamedResource, parent: locations })
+const bookings = new Collection({ name: 'bookings', schema: NamedResource, parent: locations, deletable: true })
 const notes = new Collection({ name: 'notes', schema: NamedResource, parent: bookings, parentIdField: 'slotId' })
-const allow = { authorize: () => true }
 let app: FineServer
 
 beforeEach(async () => {
   app = new FineServer()
-  app.register(locations, allow)
-  app.register(bookings, allow)
-  app.register(notes, allow)
+  app.register(locations)
+  app.register(bookings)
+  app.register(notes)
   await app.open()
 })
 

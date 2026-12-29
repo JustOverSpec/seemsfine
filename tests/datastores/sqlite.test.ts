@@ -99,6 +99,7 @@ test('opening waits for a short exclusive lock in another process', async () => 
     Bun.sleepSync(300)
     db.run('ROLLBACK')
   `
+  // Opening blocks this thread. A separate process can release the lock while the opener waits.
   const holder = Bun.spawn([process.execPath, '--no-env-file', '-e', script, file.path])
 
   try {
@@ -182,6 +183,7 @@ test('connections share atomic uniqueness and conditional updates across reopen'
 
     using writer = new Database(file.path)
 
+    // Reserve the writer on another connection to prove that reinstalling an identical index only reads.
     writer.run('BEGIN IMMEDIATE')
     await reopened.enforceUnique('notes', ['code'])
     writer.run('ROLLBACK')

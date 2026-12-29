@@ -7,7 +7,17 @@ import { buildFieldPath, encodeName, query, quoteSqlText, validateIdentifier } f
 // Hex preserves case in SQLite's case-insensitive index names and keeps arbitrary names out of SQL.
 const uniquePrefix = 'fine_unique_'
 
-/** An expression index stores the JSON representation, so numbers, booleans and strings remain distinct. */
+/**
+ * Build a partial index per rule. Its predicate limits participation to one collection and any
+ * declared conditions. Putting the owner in the key lets different tenants reuse the same values.
+ *
+ * Keep each value as JSON text to distinguish true, 1 and "1". A missing path already yields SQL
+ * NULL. Convert JSON null to SQL NULL too, so SQLite permits repeated keys when any component is
+ * missing or null. Case folding applies only to string keys and leaves the conditions exact.
+ *
+ * Matching indexes need no write lock. If the set differs, read it again under the lock and replace
+ * it atomically. A conflict in existing data then restores even the indexes dropped earlier.
+ */
 export function enforceUnique(db: Database, collection: string, constraints: readonly (string | UniqueConstraint)[]) {
   validateUnique(constraints)
   const prefix = `${uniquePrefix}${encodeName(validateIdentifier(collection))}_`

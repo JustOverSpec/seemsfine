@@ -13,7 +13,9 @@ const variableWidth = 39
 const valueWidth = 32
 
 /**
- * Wrap values by display width so wide characters and long settings leave the source column aligned.
+ * Wrap long values under the value column and print the source only on the first line. Measure terminal
+ * columns because a wide character can occupy two cells and a combining mark can occupy none.
+ * Escaping control characters before wrapping keeps the printed width predictable.
  */
 function formatRow(variable: string, value: string, source: string): string {
   // Escape terminal controls so settings cannot change the display, but keep intentional line breaks.
@@ -52,7 +54,13 @@ export class FineConfig {
   }
 }
 
-/** Freeze validated settings before reporting them so the startup report matches the values services use. */
+/**
+ * Validate the entire environment before printing any settings. A failed startup can retry, and a
+ * partial report from the failed attempt would make it unclear which configuration took effect.
+ *
+ * Show the parsed values that services will use. Check the original environment for the source column
+ * because an explicit setting can equal its default, and a blank setting counts as missing.
+ */
 export function loadConfig(): FineConfig {
   const settings = Object.freeze(new FineConfig())
 

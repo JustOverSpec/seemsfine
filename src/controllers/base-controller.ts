@@ -1,11 +1,13 @@
-import { z } from 'zod'
+import type { z } from 'zod'
 
-import type { Collection, QueryInput, QueryParams, ResourceModel } from '#collections'
+import type { Collection, QueryInput, QueryParams } from '#collections'
 import type { DatastoreOperations } from '#datastores'
 import type { RequestContext } from '#middleware'
+import type { ResourceModel } from '#models'
 import { listPage, resolveListQuery } from '#collections/list-query'
 import { DatastoreRecord, isIdentifier } from '#datastores/datastore'
-import { ConstraintViolationError, InputValidationError, OutputValidationError, RecordNotFoundError } from '#errors'
+import { ConstraintViolationError, InputValidationError, RecordNotFoundError } from '#errors'
+import { TenantResource } from '#models'
 
 export type ParentIds = Readonly<Record<string, string>>
 
@@ -18,12 +20,26 @@ export function requireRecordId(id: string | undefined) {
   return id
 }
 
-/** Report the first invalid field so callers can correct input without seeing internal schema details. */
+/**
+ * Reject unknown top-level fields while leaving nested objects to their declared Zod schemas.
+ * Keep the full Zod error as the cause for diagnostics. Return only the first field path and a safe title
+ * because application error messages can contain private values.
+ */
 async function validate(schema: z.ZodObject, input: object) {
   const parsed = await schema.strict().safeParseAsync(input)
 
   if (!parsed.success) {
-    const error = new InputValidationError(422, 'validation error', { path: parsed.error.issues[0]?.path })
+    const issue = parsed.error.issues[0]
+    // Check schema identity because an application can also define a lowercase field named domain.
+    const title =
+      issue?.code === 'invalid_format' &&
+      issue.format === 'lowercase' &&
+      issue.path.length === 1 &&
+      issue.path[0] === 'domain' &&
+      schema.shape.domain === TenantResource.shape.domain
+        ? 'Tenant domains must be lowercase.'
+        : 'validation error'
+    const error = new InputValidationError(422, title, { path: issue?.path })
 
     error.cause = parsed.error
     throw error
@@ -39,7 +55,7 @@ export abstract class BaseController<M extends ResourceModel> {
   /** Bind operations to the request’s owner so a shared controller cannot cross ownership boundaries. */
   protected abstract getScopedOperations(c: RequestContext): DatastoreOperations
 
-  /** Verify every ancestor so a valid parent ID cannot authorize a request under the wrong path. */
+  /** Verify every ancestor so a valid parent ID cannot expose children under an unrelated path. */
   protected abstract resolveAndVerifyParent(
     operations: DatastoreOperations,
     parents: ParentIds,
@@ -50,15 +66,6 @@ export abstract class BaseController<M extends ResourceModel> {
 
   /** Apply the parent filter before counting so pagination cannot reveal children of other parents. */
   protected abstract applyParentFilter(query: QueryParams, parent?: Parent): QueryParams
-
-  /** Validate output so custom operations cannot expose fields the collection hides. */
-  static async validateOutput(collection: Collection, record: object) {
-    const result = await collection.outputValidator.safeParseAsync(record)
-
-    if (!result.success) throw new OutputValidationError()
-
-    return result.data
-  }
 
   /** Assign IDs, timestamps and the verified parent before saving so clients cannot supply them. */
   async create(c: RequestContext, input: unknown, parents: ParentIds = {}) {
@@ -87,11 +94,17 @@ export abstract class BaseController<M extends ResourceModel> {
     return this.selectSchemaFields(stored)
   }
 
-  /** Resolve partial queries so direct calls use the same defaults as registered routes. */
+  /**
+   * Resolve the caller's query before adding any filters required by the collection. An explicit enabled
+   * filter lets a caller find disabled records, while a parent constraint always applies. Both filters must
+   * reach the datastore before it counts or pages results to keep totals consistent with the visible rows.
+   */
   async list(c: RequestContext, input: QueryInput = {}, parents: ParentIds = {}) {
     const operations = this.getScopedOperations(c)
     const query = resolveListQuery(input, this.collection.comparableFields)
     const parent = await this.resolveAndVerifyParent(operations, parents)
+
+    if (!query.filters.some(({ field }) => field === 'enabled')) query.filters.push({ field: 'enabled', value: true })
     const page = listPage(this.applyParentFilter(query, parent))
     const { records, total } = await operations.list(this.collection.name, page)
 
@@ -99,15 +112,19 @@ export abstract class BaseController<M extends ResourceModel> {
   }
 
   /**
-   * Validate the whole record but replace only submitted fields so untouched transforms never run twice.
-   * Keep the original snapshot for the datastore to detect concurrent writes during validation.
+   * Validate the patch against the current model fields so a rule can compare a changed quantity with an
+   * unchanged limit. Copy only submitted fields back onto the stored record. This preserves legacy fields
+   * and prevents defaults from overwriting values the caller left alone.
+   *
+   * Keep the original snapshot for the datastore to compare at write time. Another request can change
+   * the record while an asynchronous refinement runs. A mismatch must fail this patch with a conflict.
    */
   async update(c: RequestContext, id: string, input: unknown, parents: ParentIds = {}) {
     const operations = this.getScopedOperations(c)
     const parent = await this.resolveAndVerifyParent(operations, parents)
     const stored = await this.#getStoredRecord(operations, id, parent)
     const managed = { id, createdAt: stored.createdAt, updatedAt: new Date().toISOString() }
-    const previous = structuredClone(this.selectSchemaFields(stored))
+    const previous = this.selectSchemaFields(stored)
     const { record: parsed, fields } = await this.#validateAndPrepareRecord(input, managed, previous)
     const updated: DatastoreRecord = { ...stored, updatedAt: managed.updatedAt }
 
@@ -123,8 +140,9 @@ export abstract class BaseController<M extends ResourceModel> {
     return this.selectSchemaFields(updated)
   }
 
-  /** Verify membership before deleting a child because the datastore deletes by tenant and ID alone. */
+  /** Check deletion opt-in and parent membership so direct calls cannot bypass the route restrictions. */
   async delete(c: RequestContext, id: string, parents: ParentIds = {}) {
+    if (!this.collection.deletable) throw new RecordNotFoundError()
     const operations = this.getScopedOperations(c)
     const parent = await this.resolveAndVerifyParent(operations, parents)
 
@@ -144,61 +162,48 @@ export abstract class BaseController<M extends ResourceModel> {
     return record
   }
 
-  /** Select current schema fields so legacy data stays hidden and stored values are never transformed twice. */
+  /** Select declared fields to keep removed data private and default older records to enabled. */
   protected selectSchemaFields(record: object) {
     return Object.fromEntries(
-      Object.entries(record).filter(([field]) => Object.hasOwn(this.collection.schema.shape, field)),
+      Object.entries({ enabled: true, ...record }).filter(([field]) =>
+        Object.hasOwn(this.collection.schema.shape, field),
+      ),
     ) as z.output<M>
   }
 
-  /** Validate the merged record so partial updates respect cross-field rules and cannot replace managed fields. */
+  /**
+   * Capture the submitted keys before any asynchronous validation. A custom input validator can narrow
+   * what a caller may send, but it cannot make a managed field writable or add fields to a patch.
+   *
+   * Run the full model checks after merging the stored values, accepted changes and server fields. Then
+   * check that the result can be stored as JSON. Return the original key list alongside the validated record
+   * so PATCH can distinguish submitted values from defaults.
+   */
   async #validateAndPrepareRecord(input: unknown, managed: object, previous?: object) {
+    // Startup caches the declaration check. A direct write to an unregistered collection runs it once here.
+    this.collection.ensureInputSchemasReady()
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new InputValidationError()
 
     const fields = Object.keys(input)
+    const action = previous ? 'update' : 'create'
+    const { schema, createInputValidator, updateInputValidator } = this.collection
+    const validator = action === 'create' ? createInputValidator : updateInputValidator
 
     for (const field of fields) {
-      if (
-        Object.hasOwn(managed, field) ||
-        field === this.collection.parentIdField ||
-        !Object.hasOwn(this.collection.schema.shape, field)
-      ) {
+      if (!Object.hasOwn(validator.shape, field))
         throw new InputValidationError(422, 'validation error', { path: [field] })
-      }
     }
 
-    const { schema } = this.collection
-    const validator = this.collection.inputOverride(previous ? 'update' : 'create')
     let changes = input
 
-    // Already parsed fields and untouched stored values must survive the model's whole-record
-    // checks without another trip through their input transforms.
-    const normalized = Object.keys(previous ?? {}).filter(
-      (key) => !fields.includes(key) && !Object.hasOwn(managed, key),
-    )
-
-    if (validator) {
-      const shape: z.ZodRawShape = schema.shape
+    if (this.collection.hasInputOverride(action)) {
       const validated = await validate(validator, input)
 
+      // An override can supply defaults on create, but PATCH changes only the fields the caller sent.
       changes = previous ? Object.fromEntries(fields.map((key) => [key, validated[key]])) : validated
-
-      for (const key of Object.keys(changes)) {
-        const field = validator.shape[key]
-
-        if (
-          field === shape[key] ||
-          (validated[key] !== undefined && field instanceof z.ZodOptional && field.unwrap() === shape[key])
-        ) {
-          normalized.push(key)
-        }
-      }
     }
 
-    const model = normalized.length
-      ? schema.safeExtend(Object.fromEntries(normalized.map((key) => [key, z.unknown()])))
-      : schema
-    const parsed = await validate(model, { ...previous, ...changes, ...managed })
+    const parsed = await validate(schema, { ...previous, ...changes, ...managed })
     const record = DatastoreRecord.safeParse({ ...this.selectSchemaFields(parsed), ...managed })
 
     if (!record.success) throw new InputValidationError()

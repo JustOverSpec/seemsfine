@@ -1,6 +1,7 @@
-import type { Collection, QueryParams, ResourceModel } from '#collections'
+import type { Collection, QueryParams } from '#collections'
 import type { DatastoreOperations, DatastoreRecord, DatastoreScope } from '#datastores'
 import type { RequestContext } from '#middleware'
+import type { ResourceModel } from '#models'
 import type { Parent, ParentIds } from './base-controller.ts'
 import { RecordNotFoundError } from '#errors'
 import { config } from '#services'
@@ -16,7 +17,13 @@ type Prefetched = {
 
 const prefetched = new WeakMap<object, Prefetched>()
 
-/** Snapshot the authorized parents so an override cannot reuse the prefetched record under another ancestor. */
+/**
+ * Run the collection's usual GET override for a record already fetched in a batch. Keep the record
+ * private to this request context and remove it when the override finishes, even if the read fails.
+ *
+ * Copy the ancestor IDs before handing them to the override. If it changes the object before calling
+ * the base controller, the original route still determines which record can be reused.
+ */
 export async function readIncluded(
   c: RequestContext,
   collection: Collection,
@@ -50,17 +57,19 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
     return ResourceController.resolveTenantScope(c)
   }
 
-  /** Validate output under the original method name so existing controllers retain the same field protections. */
-  static output(collection: Collection, record: object) {
-    return BaseController.validateOutput(collection, record)
-  }
-
   /** Scope datastore access per request so the shared controller never retains a tenant. */
   protected getScopedOperations(c: RequestContext) {
     return c.var.getDatastore().getScopedOperations(ResourceController.resolveTenantScope(c))
   }
 
-  /** Verify the full chain so an existing parent cannot be used under an unrelated ancestor. */
+  /**
+   * Walk from the immediate parent up to the root using the current owner's datastore. A booking can
+   * exist at one location while the requested path names another. Check each stored link against the
+   * next ID in the path to reject that combination.
+   *
+   * Return only the immediate parent link because that is the field stored on the child. The other IDs
+   * establish that the full path is valid.
+   */
   protected async resolveAndVerifyParent(operations: DatastoreOperations, parents: ParentIds) {
     let link: Parent | undefined
     let child: Collection = this.collection
@@ -90,7 +99,11 @@ export class ResourceController<M extends ResourceModel = ResourceModel> extends
     return { ...query, filters: [...query.filters, parent] }
   }
 
-  /** Recheck the batched record’s identity and scope so overrides cannot reuse it outside the authorized request. */
+  /**
+   * An override may call the base controller with different arguments. A different record, collection
+   * or tenant requires a fresh scoped lookup. For the same record, reject a missing or changed ancestor
+   * because a fresh lookup by ID alone cannot prove the original path still matches.
+   */
   #getVerifiedIncludedRecord(c: RequestContext, id: string, parents: ParentIds) {
     const included = prefetched.get(c)
 

@@ -1,20 +1,25 @@
+import type { z } from 'zod'
 import { expect, test } from 'bun:test'
 
+import type { TenantResourceModel } from 'seemsfine/models'
 import { TenantResource } from 'seemsfine/models'
 
 import { runScript } from '../run-script.ts'
 
-test('tenant records retain named resource fields and normalize registered domains', () => {
+test('tenant records retain named resource fields and require lowercase domains', () => {
   const tenant = {
     id: '123e4567-e89b-12d3-a456-426614174000',
     name: 'Blue',
     description: 'A named tenant',
-    domain: 'BLUE.seemsfine.localhost',
+    domain: 'blue.seemsfine.localhost',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-  }
+  } satisfies z.input<TenantResourceModel>
 
-  expect(TenantResource.parse(tenant)).toEqual({ ...tenant, domain: 'blue.seemsfine.localhost' })
+  expect(TenantResource.parse(tenant)).toEqual({ ...tenant, enabled: true })
+  const rejected = TenantResource.safeParse({ ...tenant, domain: 'BLUE.seemsfine.localhost' })
+
+  expect(rejected.error?.issues).toMatchObject([{ message: 'Tenant domains must be lowercase.', path: ['domain'] }])
   expect(TenantResource.safeParse({ ...tenant, domain: 'not a host' }).success).toBe(false)
 })
 
@@ -29,25 +34,16 @@ function runMulti(script: string) {
     const request = (method, body) => ({
       method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     })
-    const registration = request('POST', { name: 'Blue', domain: 'BLUE.test.example' })
+    const registration = request('POST', { name: 'Blue', domain: 'blue.test.example' })
     ${script}
     await app.close()`,
     { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_DEPLOYMENT_DOMAIN: 'test.example', FINE_SQLITE_PATH: ':memory:' },
   )
 }
 
-test('Multi starts without an application resolver and denies management by default', () => {
+test('deployment management creates and lists tenants with the collection contract', () => {
   runMulti(`
     const app = new FineServer()
-    await app.open()
-    assert.equal((await app.request(deployment + '/tenants')).status, 403)
-    assert.equal((await app.request(deployment + '/tenants', registration)).status, 403)
-  `)
-})
-
-test('deployment management creates and lists normalized tenants with the collection contract', () => {
-  runMulti(`
-    const app = new FineServer({ authorizeTenants: (c, action) => !c.var.tenant && ['create', 'list'].includes(action) })
     await app.open()
     const created = await app.request(deployment + '/tenants', registration)
     assert.equal(created.status, 201)
@@ -62,9 +58,9 @@ test('deployment management creates and lists normalized tenants with the collec
 
 test('only direct, nonreserved domains in this deployment can be registered', () => {
   runMulti(`
-    const app = new FineServer({ authorizeTenants: () => true })
+    const app = new FineServer()
     await app.open()
-    for (const domain of ['docs.test.example', 'DEPLOYMENT.test.example', 'nested.blue.test.example',
+    for (const domain of ['docs.test.example', 'deployment.test.example', 'nested.blue.test.example',
       'test.example', 'blue.xtest.example', 'blue.test.example:3000']) {
       const response = await app.request(deployment + '/tenants', request('POST', {name: 'Blue', domain}))
       assert.equal(response.status, 422, domain)
@@ -72,9 +68,29 @@ test('only direct, nonreserved domains in this deployment can be registered', ()
   `)
 })
 
+test('registration and renaming explain mixed-case domains without changing the registered hostname', () => {
+  runMulti(`
+    const app = new FineServer()
+    await app.open()
+    assert.equal((await app.request(deployment + '/tenants', registration)).status, 201)
+    for (const [url, options] of [
+      [deployment + '/tenants', request('POST', { name: 'Green', domain: 'Green.test.example' })],
+      [deployment + '/tenants', request('POST', { name: 'Green', domain: 'green.Test.example' })],
+      [blue + '/tenant', request('PATCH', { domain: 'Green.test.example' })],
+    ]) {
+      const response = await app.request(url, options)
+      assert.equal(response.status, 422)
+      const { errors: [error] } = await response.json()
+      assert.equal(error.title, 'Tenant domains must be lowercase.')
+      assert.deepEqual(error.detail.path, ['domain'])
+    }
+    assert.equal((await (await app.request(blue + '/tenant')).json()).data.domain, 'blue.test.example')
+  `)
+})
+
 test('Multi supplies only a valid registered tenant to downstream routes', () => {
   runMulti(`
-    const app = new FineServer({ authorizeTenants: () => true })
+    const app = new FineServer()
     app.get('/current', c => c.json(c.var.tenant))
     await app.open()
     const {data} = await (await app.request(deployment + '/tenants', registration)).json()
@@ -93,11 +109,7 @@ test('Multi supplies only a valid registered tenant to downstream routes', () =>
 
 test('the hostname selects the managed tenant through updates, renames and deletion', () => {
   runMulti(`
-    const actions = []
-    const app = new FineServer({ authorizeTenants: (c, action) => {
-      actions.push([action, c.var.tenant?.domain])
-      return true
-    } })
+    const app = new FineServer()
     await app.open()
     const {data} = await (await app.request(deployment + '/tenants', registration)).json()
     const read = await app.request(blue + '/tenant?fields=name')
@@ -106,18 +118,14 @@ test('the hostname selects the managed tenant through updates, renames and delet
     const patch = body => app.request(blue + '/tenant', request('PATCH', body))
     assert.equal((await patch({id: crypto.randomUUID()})).status, 422)
     assert.equal((await patch({domain: 'docs.test.example'})).status, 422)
-    const renamed = await patch({domain: 'Green.test.example'})
+    const renamed = await patch({domain: 'green.test.example', enabled: false})
     assert.equal(renamed.status, 200)
     assert.equal((await renamed.json()).data.id, data.id)
     assert.equal((await app.request(blue + '/tenant')).status, 404)
     const green = 'https://green.test.example/tenant'
+    assert.equal((await (await app.request(green)).json()).data.enabled, false)
     assert.equal((await app.request(green, {method: 'DELETE'})).status, 204)
     assert.equal((await app.request(green)).status, 404)
-    assert.deepEqual(actions, [
-      ['create', undefined], ['read', 'blue.test.example'],
-      ['update', 'blue.test.example'], ['update', 'blue.test.example'], ['update', 'blue.test.example'],
-      ['delete', 'green.test.example'],
-    ])
   `)
 })
 
@@ -140,8 +148,8 @@ test.each(['/tenant', '/tenants'])('Multi rejects an application collection over
 
 test('a tenant with application records survives a rejected deletion and keeps its data after renaming', () => {
   runMulti(`
-    const app = new FineServer({ authorizeTenants: () => true })
-    app.register(new Collection({ name: 'orders', schema: NamedResource }), { authorize: () => true })
+    const app = new FineServer()
+    app.register(new Collection({ name: 'orders', schema: NamedResource }))
     await app.open()
     await app.request(deployment + '/tenants', registration)
     const order = await app.request(blue + '/orders', request('POST', {name: 'Order 1'}))
@@ -156,7 +164,7 @@ test('a tenant with application records survives a rejected deletion and keeps i
 
 test('management paths and the deployment host cannot fall through to application handlers', () => {
   runMulti(`
-    const app = new FineServer({ authorizeTenants: (c, action) => action === 'create' })
+    const app = new FineServer()
     app.all('*', c => c.text('application'))
     await app.open()
     await app.request(deployment + '/tenants', registration)
@@ -164,20 +172,27 @@ test('management paths and the deployment host cannot fall through to applicatio
       assert.equal((await app.request(url)).status, 404, url)
     }
     assert.equal((await app.request(blue + '/tenant', {method: 'POST'})).status, 404)
-    assert.equal((await app.request(blue + '/tenant', request('PATCH', {}))).status, 403)
-    assert.equal((await app.request(blue + '/tenant')).status, 403)
-    assert.equal((await app.request(blue + '/tenant', {method: 'DELETE'})).status, 403)
+    const updated = await app.request(blue + '/tenant', request('PATCH', { name: 'Updated' }))
+    assert.equal(updated.status, 200)
+    assert.equal((await (await app.request(blue + '/tenant')).json()).data.name, 'Updated')
+    assert.equal((await app.request(blue + '/tenant', {method: 'DELETE'})).status, 204)
   `)
 })
 
 test('downstream middleware cannot replace the tenant selected by the hostname', () => {
   runMulti(`
-    const app = new FineServer({ authorizeTenants: () => true })
+    import { Controller } from 'seemsfine/controllers'
+    class OrderController extends Controller {
+      async list() {
+        throw new Error('Forged tenant reached a controller override')
+      }
+    }
+    const app = new FineServer()
     app.use(async (c, next) => {
       c.set('tenant', { ...c.var.tenant, id: c.req.header('X-Tenant-Id') })
       await next()
     })
-    app.register(new Collection({ name: 'orders', schema: NamedResource }), { authorize: () => true })
+    app.register(new Collection({ name: 'orders', schema: NamedResource, controller: OrderController }))
     await app.open()
     await app.request(deployment + '/tenants', registration)
     const other = await app.request(deployment + '/tenants', request('POST', {

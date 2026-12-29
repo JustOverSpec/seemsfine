@@ -7,7 +7,7 @@ import { Resource } from 'seemsfine/models'
 
 import { runScript } from '../run-script.ts'
 
-const locations = new Collection({ name: 'locations', schema: Resource, path: '/sites' })
+const locations = new Collection({ name: 'locations', schema: Resource, path: '/sites', deletable: true })
 
 test('nested collections take the parent ID from the path and preserve the application model', () => {
   const Room = Resource.extend({ code: z.string() })
@@ -18,16 +18,17 @@ test('nested collections take the parent ID from the path and preserve the appli
   const value = {
     id,
     locationId: id,
+    enabled: true,
     code: 'A',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }
 
   expect(rooms.path).toBe('/sites/:locationId/suites')
-  expect(rooms.createInputValidator.parse({ code: 'A' })).toEqual({ code: 'A' })
+  expect(rooms.createInputValidator.parse({ code: 'A' })).toEqual({ code: 'A', enabled: true })
   expect(rooms.updateInputValidator.safeParse({ locationId: id }).success).toBe(false)
   expect(rooms.schema.parse(value)).toEqual(value)
-  expect(rooms.outputValidator.parse(value)).toEqual(value)
+  expect(rooms.visibleFields.has('locationId')).toBe(true)
   expect(rooms.schema.safeParse({ ...value, code: 'closed' }).success).toBe(false)
   expect(rooms.schema.meta()).toEqual(Room.meta())
   expect(Room.shape).not.toHaveProperty('locationId')
@@ -97,6 +98,19 @@ test('relationships require a declared UUID field and a valid deletion policy', 
   for (const collection of invalid) await rejectsStartup([locations, collection], /relationship/i)
 })
 
+test('a parent route cannot claim a read-only field declared by the child', () => {
+  const schema = Resource.extend({ locationId: z.uuid().meta({ readOnly: true }) })
+
+  expect(() => new Collection({ name: 'rooms', schema, parent: locations })).toThrow(/parent ID field/)
+})
+
+test('a read-only UUID cannot be used as a reference', async () => {
+  const schema = Resource.extend({ locationId: z.uuid().meta({ readOnly: true }) })
+  const rooms = new Collection({ name: 'rooms', schema, references: { locationId: locations } })
+
+  await rejectsStartup([locations, rooms], /rooms.locationId/)
+})
+
 test('reserved or repeated parent parameters cannot obscure ownership in a nested route', () => {
   const rooms = new Collection({ name: 'rooms', schema: Resource, parent: locations })
 
@@ -124,32 +138,30 @@ test('Multi resolves references within the request tenant regardless of registra
     import { z } from 'zod'
     import { Collection, FineServer } from 'seemsfine'
     import { Resource } from 'seemsfine/models'
-    const app = new FineServer({ authorizeTenants: () => true })
-    const customers = new Collection({ name: 'customers', schema: Resource })
+    const app = new FineServer()
+    const customers = new Collection({ name: 'customers', schema: Resource, deletable: true })
     const bookings = new Collection({
       name: 'bookings',
       schema: Resource.extend({ customerId: z.uuid() }),
       references: { customerId: customers },
     })
-    const allow = { authorize: () => true }
     const post = (path, body) => app.request('http://' + path, { method: 'POST', body: JSON.stringify(body) })
 
-    app.register(bookings, {
-      authorize: async (c, action) => {
-        // Reassign the hostname after resolving the source tenant but before the included GET resolves it again.
-        if (action === 'list' && c.req.header('Reassign')) {
-          const moved = await app.request('http://blue.seemsfine.localhost/tenant', {
-            method: 'PATCH', body: JSON.stringify({ domain: 'moved.seemsfine.localhost' })
-          })
-          assert.equal(moved.status, 200)
-          assert.equal((await post('deployment.seemsfine.localhost/tenants', {
-            name: 'Replacement', domain: 'blue.seemsfine.localhost'
-          })).status, 201)
-        }
-        return true
-      },
+    app.use('/bookings', async (c, next) => {
+      // Reassign the hostname between the source request and the included GET to catch a tenant switch.
+      if (c.req.header('Reassign')) {
+        const moved = await app.request('http://blue.seemsfine.localhost/tenant', {
+          method: 'PATCH', body: JSON.stringify({ domain: 'moved.seemsfine.localhost' })
+        })
+        assert.equal(moved.status, 200)
+        assert.equal((await post('deployment.seemsfine.localhost/tenants', {
+          name: 'Replacement', domain: 'blue.seemsfine.localhost'
+        })).status, 201)
+      }
+      return next()
     })
-    app.register(customers, allow)
+    app.register(bookings)
+    app.register(customers)
     await app.open()
     try {
       for (const name of ['blue', 'green']) {
@@ -240,18 +252,18 @@ test('invalid reference maps cannot silently remove constraints', () => {
 
 test('a nested record follows its parent cascade and a separate nullable reference', async () => {
   const app = new FineServer()
-  const stylists = new Collection({ name: 'stylists', schema: Resource })
+  const stylists = new Collection({ name: 'stylists', schema: Resource, deletable: true })
   const bookings = new Collection({
     name: 'bookings',
+    deletable: true,
     parent: { collection: locations, onDelete: 'cascade' },
     schema: Resource.extend({ stylistId: z.uuid().nullish() }),
     references: { stylistId: { collection: stylists, onDelete: 'setNull' } },
   })
-  const allow = { authorize: () => true }
 
-  app.register(bookings, allow)
-  app.register(locations, allow)
-  app.register(stylists, allow)
+  app.register(bookings)
+  app.register(locations)
+  app.register(stylists)
 
   /** Return the ID from each POST so deletion checks follow the exact records linked by the application. */
   async function post(path: string, body = {}) {
@@ -310,6 +322,25 @@ test('version 4 UUIDs are valid for parents and nullable references', async () =
   app.register(rooms)
   try {
     await app.open()
+  } finally {
+    await app.close()
+  }
+})
+
+test.each(['parent', 'reference'])('a %s cascade cannot delete from a protected collection', async (kind) => {
+  const app = new FineServer()
+  const link = { collection: locations, onDelete: 'cascade' as const }
+  const rooms = new Collection({
+    name: 'rooms',
+    schema: Resource.extend({ locationId: z.uuid() }),
+    ...(kind === 'parent' ? { parent: link } : { references: { locationId: link } }),
+  })
+
+  app.register(locations)
+  app.register(rooms)
+  try {
+    await expect(app.describe()).rejects.toThrow(/rooms.locationId.*cascade.*deletable/)
+    await expect(app.open()).rejects.toThrow(/rooms.locationId.*cascade.*deletable/)
   } finally {
     await app.close()
   }

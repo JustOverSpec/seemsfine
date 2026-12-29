@@ -8,7 +8,6 @@ import {
   DatastoreError,
   FineError,
   InputValidationError,
-  OutputValidationError,
   PreconditionFailedError,
   QueryError,
   RecordNotFoundError,
@@ -27,7 +26,6 @@ test('FineError accepts an omitted status and an explicit title', () => {
 test.each([
   [ConfigurationError, 500, 'configuration error', FineError],
   [InputValidationError, 422, 'input validation error', FineError],
-  [OutputValidationError, 500, 'output validation error', FineError],
   [PreconditionFailedError, 412, 'precondition failed', FineError],
   [BadRequestError, 400, 'bad request', FineError],
   [DatastoreError, 500, 'datastore error', FineError],

@@ -119,6 +119,7 @@ test('a batch returns each requested record once within its collection and owner
 })
 
 test('batch reads validate each ID and bind only those IDs, even if the array defines toJSON', async () => {
+  // Substitute a different ID during serialization to catch queries that trust the array’s JSON representation.
   const ids = Object.assign(['requested'], { toJSON: () => ['other'] })
 
   await solo.create('notes', { id: 'requested' })
@@ -337,9 +338,11 @@ test('registration replaces the entire rule set or preserves it on conflict', as
 })
 
 test('a custom JSON encoding or inherited ID cannot change stored identity', async () => {
+  // Replace the identity during serialization to catch writes that validate one ID and store another.
   const disguised = Object.defineProperty({ id: 'a' }, 'toJSON', { value: () => ({ id: 'b', tenantId: 'green' }) })
 
   let reads = 0
+  // Invalidate the ID after its first read to catch writes that read the property again after validation.
   const changing = Object.defineProperty({}, 'id', { enumerable: true, get: () => (++reads === 1 ? 'a' : '') })
 
   for (const record of [disguised, changing, Object.create({ id: 'a' })]) {
@@ -492,5 +495,47 @@ test('datastore comparisons exclude other JSON types and validate operators befo
     await expect(blue.list('mixed', { ...page, filters: [{ field: 'value', ...filter }] })).rejects.toThrow(
       InputValidationError,
     )
+  }
+})
+
+test('enabled filters count a missing legacy flag as true without matching null or other missing fields', async () => {
+  const legacy = { id: 'legacy' }
+  const active = { id: 'active', enabled: true }
+  const disabled = { id: 'disabled', enabled: false }
+
+  for (const record of [legacy, active, disabled, { id: 'null', enabled: null }, { id: 'numeric', enabled: 1 }]) {
+    await solo.create('notes', record)
+  }
+
+  for (const [operator, value, records] of [
+    ['eq', true, [legacy, active]],
+    ['ne', false, [legacy, active]],
+    ['eq', false, [disabled]],
+    ['ne', true, [disabled]],
+  ] as const) {
+    const filters = [{ field: 'enabled', operator, value }]
+
+    expect(await solo.list('notes', { ...page, filters })).toEqual({ records: [...records], total: records.length })
+  }
+  const filters = [{ field: 'visible', value: true }]
+
+  expect(await solo.list('notes', { ...page, filters })).toEqual({ records: [], total: 0 })
+})
+
+test('sorting by enabled keeps legacy records tied with active ones in either direction', async () => {
+  const active = { id: 'active', enabled: true }
+  const legacy = { id: 'legacy' }
+  const disabled = { id: 'disabled', enabled: false }
+  const empty = { id: 'null', enabled: null }
+
+  for (const record of [active, legacy, disabled, empty]) await solo.create('notes', record)
+
+  for (const [descending, expected] of [
+    [false, [empty, disabled, active, legacy]],
+    [true, [active, legacy, disabled, empty]],
+  ] as const) {
+    const sort = [{ field: 'enabled', descending }]
+
+    expect((await solo.list('notes', { ...page, sort })).records).toEqual([...expected])
   }
 })

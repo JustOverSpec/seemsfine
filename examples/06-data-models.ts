@@ -5,16 +5,16 @@ import { NamedResource } from 'seemsfine/models'
 export const Order = NamedResource.extend({
   reference: z
     .string()
-    .trim()
-    .min(1)
+    .regex(/\S/)
     .meta({ constraints: { unique: true } }),
   total: z.number().positive(),
   quantity: z.int().positive().default(1),
 })
 
-export type Order = z.infer<typeof Order>
+export type Order = z.infer<typeof Order> // Type of a validated order record.
+export type OrderModel = typeof Order // Type of the Zod schema used by order controllers.
 
-// Run bun examples/06-data-models.ts to see the trimmed reference and default quantity.
+// Run bun examples/06-data-models.ts to see the original reference and default quantity.
 // Only the datastore can enforce uniqueness because parsing one order cannot detect other orders.
 if (import.meta.main) {
   const order: Order = Order.parse({

@@ -1,16 +1,16 @@
 import { expect, onTestFinished, test } from 'bun:test'
 import { z } from 'zod'
 
-import type { CollectionAction, RegistrationOptions, ResourceModel } from '#server'
+import type { ResourceModel } from 'seemsfine'
+
+import { Controller } from '#controllers'
 import { SqliteDatastore } from '#datastores'
 import { Collection, FineServer } from '#server'
 import { ErrorResponse, ListResponse, ResourceResponse } from '#web'
 import { Order } from '../../examples/06-data-models.ts'
 
-const allow = { authorize: () => true }
-
-/** Isolate each orders test in memory and let policy tests replace the permissive fixture. */
-async function serve(options: RegistrationOptions = allow, schema: ResourceModel = Order) {
+/** Use a fresh in-memory store so requests share orders within one test without leaking them to the next. */
+async function serve(schema: ResourceModel = Order) {
   const datastore = new SqliteDatastore(':memory:')
   const app = new FineServer({ datastore })
 
@@ -18,32 +18,11 @@ async function serve(options: RegistrationOptions = allow, schema: ResourceModel
     await app.close()
     await datastore.close()
   })
-  app.register(new Collection({ name: 'orders', schema }), options)
+  app.register(new Collection({ name: 'orders', schema, deletable: true }))
   await app.open()
 
   return app
 }
-
-test.each([{}, { authorize: async () => false }, { authorize: () => 'yes' as never }])(
-  'every action requires explicit permission before examining the request',
-  async (options) => {
-    const app = await serve(options)
-
-    for (const [method, path] of [
-      ['POST', '/orders'],
-      ['GET', '/orders?page[size]=x'],
-      ['GET', '/orders?fields=missing'],
-      ['GET', '/orders/missing?fields=missing'],
-      ['GET', '/orders/missing'],
-      ['PATCH', '/orders/missing'],
-      ['DELETE', '/orders/missing'],
-    ] as const) {
-      const response = await app.request(path, { method, body: method === 'GET' ? undefined : '{' })
-
-      expect(response.status).toBe(403)
-    }
-  },
-)
 
 const order = { name: 'First order', reference: '  A123 ', total: 5 }
 
@@ -56,37 +35,80 @@ async function createOrder(app: FineServer, input: unknown = order) {
   return ResourceResponse.extend({ data: Order }).parse(await response.json()).data
 }
 
-test('each route asks permission for its own action', async () => {
-  const actions: CollectionAction[] = []
-  const app = await serve({
-    authorize: (_, action) => {
-      actions.push(action)
+test('registration exposes public CRUD routes for a deletable collection', async () => {
+  const app = await serve()
+  const created = await createOrder(app)
+  const path = `/orders/${created.id}`
 
-      return false
-    },
-  })
-
-  await app.request('/orders', { method: 'POST' })
-  await app.request('/orders')
-  await app.request('/orders/123')
-  await app.request('/orders/123', { method: 'PATCH' })
-  await app.request('/orders/123', { method: 'DELETE' })
-  expect(actions).toEqual(['create', 'list', 'read', 'update', 'delete'])
+  expect((await app.request('/orders')).status).toBe(200)
+  expect((await app.request(path)).status).toBe(200)
+  expect((await app.request(path, { method: 'PATCH', body: '{"quantity":2}' })).status).toBe(200)
+  expect((await app.request(path, { method: 'DELETE' })).status).toBe(204)
 })
 
-test('an authorized POST returns parsed fields and matching managed timestamps', async () => {
-  const app = await serve({
-    authorize: async (c, action) => action === 'create' && c.req.path === '/orders',
-  })
+test('POST preserves submitted fields and returns defaults with matching managed timestamps', async () => {
+  const app = await serve()
   const data = await createOrder(app)
 
-  expect(data).toMatchObject({ ...order, reference: 'A123', quantity: 1 })
+  expect(data).toMatchObject({ ...order, quantity: 1 })
   expect(data.updatedAt).toBe(data.createdAt)
-  expect((await app.request(`/orders/${data.id}`)).status).toBe(403)
+})
+
+test('a read-only field keeps its model default and stays visible without accepting writes', async () => {
+  const schema = Order.extend({ id: z.uuid(), code: z.string().default('issued').meta({ readOnly: true }) })
+  const app = await serve(schema)
+  const [orders] = (await app.describe()).collections
+
+  expect(orders?.create.properties).not.toHaveProperty('code')
+  expect(orders?.update.properties).not.toHaveProperty('code')
+  expect(orders?.output.properties?.code).toMatchObject({ readOnly: true })
+  expect(orders?.queryFields.code).toBe('string')
+  const created = await createOrder(app)
+  const path = `/orders/${created.id}`
+
+  for (const fields of [{ code: 'forged' }, { id: crypto.randomUUID() }]) {
+    const body = JSON.stringify({ ...order, reference: 'another', ...fields })
+
+    expect((await app.request('/orders', { method: 'POST', body })).status).toBe(422)
+    expect((await app.request(path, { method: 'PATCH', body: JSON.stringify(fields) })).status).toBe(422)
+  }
+  expect(await (await app.request(path)).json()).toMatchObject({ data: { code: 'issued' } })
+})
+
+test('unique references distinguish padding and reject an exact duplicate on update', async () => {
+  const app = await serve()
+  const padded = await createOrder(app)
+  const plain = await createOrder(app, { ...order, reference: 'A123' })
+  const path = `/orders/${plain.id}`
+  const response = await app.request(path, { method: 'PATCH', body: JSON.stringify({ reference: padded.reference }) })
+
+  expect(response.status).toBe(409)
+  expect(await (await app.request(path)).json()).toEqual({ data: plain })
+})
+
+test('default lists exclude disabled orders before pagination and explicit filters can retrieve them', async () => {
+  const app = await serve()
+  const hidden = await createOrder(app, { ...order, enabled: false })
+  const visible = await createOrder(app, { ...order, reference: 'B456' })
+  const path = `/orders/${hidden.id}`
+
+  expect(await (await app.request('/orders?page[size]=1')).json()).toMatchObject({
+    data: [visible],
+    meta: { pagination: { totalItems: 1 } },
+  })
+  expect(await (await app.request('/orders?filter[enabled]=false')).json()).toMatchObject({ data: [hidden] })
+  expect(await (await app.request(path)).json()).toEqual({ data: hidden })
+  const patch = await app.request(path, { method: 'PATCH', body: '{"quantity":3}' })
+
+  expect(await patch.json()).toMatchObject({ data: { enabled: false, quantity: 3 } })
+  const enabled = await app.request(path, { method: 'PATCH', body: '{"enabled":true}' })
+
+  expect(await enabled.json()).toMatchObject({ data: { enabled: true } })
+  expect(await (await app.request('/orders')).json()).toMatchObject({ meta: { pagination: { totalItems: 2 } } })
 })
 
 test('GET reads a persisted order by ID and hides missing records', async () => {
-  const app = await serve({ authorize: (_, action) => action === 'create' || action === 'read' })
+  const app = await serve()
   const created = await createOrder(app)
   const response = await app.request(`/orders/${created.id}`)
 
@@ -96,7 +118,7 @@ test('GET reads a persisted order by ID and hides missing records', async () => 
 })
 
 test('DELETE returns an empty 204 once, then 404', async () => {
-  const app = await serve({ authorize: (_, action) => action === 'create' || action === 'delete' || action === 'read' })
+  const app = await serve()
   const { id } = await createOrder(app)
   const path = `/orders/${id}`
   const deleted = await app.request(path, { method: 'DELETE' })
@@ -109,7 +131,7 @@ test('DELETE returns an empty 204 once, then 404', async () => {
 })
 
 test('PATCH validates and persists a partial update', async () => {
-  const app = await serve({ authorize: (_, action) => action === 'create' || action === 'update' || action === 'read' })
+  const app = await serve()
   const created = await createOrder(app)
   const response = await app.request(`/orders/${created.id}`, { method: 'PATCH', body: '{"quantity":3}' })
 
@@ -121,7 +143,7 @@ test('PATCH validates and persists a partial update', async () => {
 })
 
 test('list links preserve typed filters, descending sort and page size across requests', async () => {
-  const app = await serve({ authorize: (_, action) => action === 'create' || action === 'list' })
+  const app = await serve()
   const first = await createOrder(app)
   const second = await createOrder(app, { ...order, reference: 'B123', total: 10 })
 
@@ -196,7 +218,7 @@ test('datetime comparisons use instants and preserve fractional precision across
       .union([z.iso.datetime({ offset: true, local: true }), z.iso.datetime({ offset: true, precision: -1 })])
       .nullish(),
   })
-  const app = await serve(allow, schema)
+  const app = await serve(schema)
 
   for (const [reference, startsAt] of [
     ['before', '2029-12-31T23:59:59.99999999Z'],
@@ -230,7 +252,7 @@ test('datetime comparisons use instants and preserve fractional precision across
 
 test('date and wall-clock comparisons support nullable fields and prohibit ordering ordinary strings and booleans', async () => {
   const schema = Order.extend({ day: z.iso.date(), starts: z.iso.time().nullish(), open: z.boolean() })
-  const app = await serve(allow, schema)
+  const app = await serve(schema)
 
   await createOrder(app, { ...order, reference: 'A', day: '2024-02-28', starts: '12:00', open: false })
   await createOrder(app, { ...order, reference: 'B', day: '2024-02-29', starts: '12:00:00.0001', open: true })
@@ -340,7 +362,14 @@ test('bad JSON, invalid fields and conflicts leave the original order unchanged'
   ] as const) {
     expect((await app.request(path, { method, body: '{' })).status).toBe(400)
 
-    for (const invalid of [{ total: 0 }, { tenantId: 'other' }, { id: created.id }, { extra: true }]) {
+    for (const invalid of [
+      { total: 0 },
+      { total: '5' },
+      { reference: '  ' },
+      { tenantId: 'other' },
+      { id: created.id },
+      { extra: true },
+    ]) {
       const body = JSON.stringify({ ...order, ...invalid })
 
       expect((await app.request(path, { method, body })).status).toBe(422)
@@ -376,38 +405,25 @@ test('IDs that cannot exist in the datastore are treated as missing', async () =
   }
 })
 
-test.each([
-  { model: z.number().transform((value) => value * 2), sent: 2, stored: 4, patch: { quantity: 6 }, status: 422 },
-  { model: z.string().transform(Number), sent: '3', stored: 3, patch: { name: 'Updated' }, status: 200 },
-])(
-  'PATCH evaluates refinements against the stored limit of $stored',
-  async ({ model, sent, stored, patch, status }) => {
-    const schema = Order.extend({
-      limit: model,
-      nested: z.object({ code: z.string().transform(Number) }).optional(),
-    }).refine(async (value) => value.quantity <= value.limit)
-    const app = await serve(allow, schema)
-    const nested = typeof sent === 'string' ? { code: '9' } : undefined
-    const created = await app.request('/orders', {
-      method: 'POST',
-      body: JSON.stringify({ ...order, limit: sent, nested }),
-    })
-    const { data } = ResourceResponse.parse(await created.json())
-    const path = `/orders/${data.id}`
-    const updated = await app.request(path, { method: 'PATCH', body: JSON.stringify(patch) })
+test('PATCH checks submitted quantities against the stored limit without changing nested values', async () => {
+  const schema = Order.extend({
+    limit: z.number(),
+    nested: z.object({ code: z.string() }),
+  }).refine(async (value) => value.quantity <= value.limit)
+  const app = await serve(schema)
+  const created = await app.request('/orders', {
+    method: 'POST',
+    body: JSON.stringify({ ...order, limit: 4, nested: { code: ' 09 ' } }),
+  })
+  const { data } = ResourceResponse.parse(await created.json())
+  const path = `/orders/${data.id}`
 
-    expect(updated.status).toBe(status)
-    const read = await app.request(path)
-
-    expect(await read.json()).toMatchObject({
-      data: {
-        quantity: 1,
-        limit: stored,
-        ...(nested ? { name: 'Updated', nested: { code: 9 } } : { name: order.name }),
-      },
-    })
-  },
-)
+  expect((await app.request(path, { method: 'PATCH', body: '{"quantity":5}' })).status).toBe(422)
+  expect((await app.request(path, { method: 'PATCH', body: '{"quantity":4}' })).status).toBe(200)
+  expect(await (await app.request(path)).json()).toMatchObject({
+    data: { quantity: 4, limit: 4, nested: { code: ' 09 ' } },
+  })
+})
 
 test('a single GET fieldset keeps the ID and applies only to that request', async () => {
   const app = await serve()
@@ -415,7 +431,7 @@ test('a single GET fieldset keeps the ID and applies only to that request', asyn
   const path = `/orders/${created.id}`
 
   expect(await (await app.request(`${path}?fields=name,reference`)).json()).toEqual({
-    data: { id: created.id, name: 'First order', reference: 'A123' },
+    data: { id: created.id, name: 'First order', reference: '  A123 ' },
   })
   expect(await (await app.request(`${path}?fields=`)).json()).toEqual({ data: { id: created.id } })
   expect(await (await app.request(path)).json()).toEqual({ data: created })
@@ -434,20 +450,21 @@ test('list fieldsets preserve filtering, sorting, totals and the selection acros
   expect(page.meta.pagination.totalItems).toBe(2)
   const next = await app.request(z.string().parse(page.links.next))
 
-  expect(ListResponse.parse(await next.json()).data).toEqual([{ id: first.id, reference: 'A123' }])
+  expect(ListResponse.parse(await next.json()).data).toEqual([{ id: first.id, reference: '  A123 ' }])
 })
 
-test('fieldsets select validated output and reject hidden and unknown fields alike', async () => {
+test('fieldsets preserve stored values and reject hidden and unknown fields alike', async () => {
   const app = new FineServer()
   const schema = Order.extend({
     labels: z.array(z.string()),
     password: z.string(),
   })
-  const outputValidator = schema.omit({ id: true, password: true }).extend({
-    reference: z.string().transform((value) => value.slice(-2)),
-  })
 
-  app.register(new Collection({ name: 'orders', schema, outputValidator }), { authorize: () => true })
+  class OrderController extends Controller {
+    static readonly omit = ['id']
+  }
+
+  app.register(new Collection({ name: 'orders', schema, controller: OrderController }))
   onTestFinished(() => app.close())
   await app.open()
 
@@ -466,7 +483,7 @@ test('fieldsets select validated output and reject hidden and unknown fields ali
   expect(created.status).toBe(201)
   const page = ListResponse.parse(await (await app.request('/orders?fields=reference,labels')).json())
 
-  expect(page.data).toEqual([{ reference: '23', labels: ['rush'] }])
+  expect(page.data).toEqual([{ reference: order.reference, labels: ['rush'] }])
   expect(ListResponse.parse(await (await app.request('/orders?fields=')).json()).data).toEqual([{}])
 })
 

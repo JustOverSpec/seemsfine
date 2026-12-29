@@ -1,5 +1,5 @@
-import type { ResourceModel } from '#collections'
 import type { RequestContext } from '#middleware'
+import type { ResourceModel } from '#models'
 import { ResourceController } from './resource-controller.ts'
 
 /** Keep framework registrations in deployment scope so tenant operations cannot reach them. */

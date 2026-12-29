@@ -181,6 +181,7 @@ test('imports and server construction leave every service unavailable until expl
     assert.throws(() => app.config.deploymentMode, /initializeConfig/)
     assert.throws(() => log.info, /initializeLogger/)
   `
+  // Invalid settings and a directory as the SQLite file expose any service that starts during import.
   const result = runScript(script, {
     FINE_DEPLOYMENT_MODE: 'invalid',
     FINE_SQLITE_PATH: import.meta.dir,

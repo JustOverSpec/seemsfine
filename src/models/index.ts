@@ -1,4 +1,6 @@
 export type { ResourceFieldConstraints, ResourceSchemaConstraints } from './constraints.ts'
+export type { NamedResourceModel, ResourceModel } from './resource.ts'
+export type { TenantResourceModel } from './tenant.ts'
 export { UniqueConstraint, UniqueOptions } from './constraints.ts'
 export { NamedResource, Resource } from './resource.ts'
 export { TenantResource } from './tenant.ts'

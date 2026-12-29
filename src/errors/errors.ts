@@ -28,13 +28,6 @@ export class InputValidationError extends FineError {
   }
 }
 
-export class OutputValidationError extends FineError {
-  /** Default to 500 because the server is responsible for producing a valid response. */
-  constructor(status = 500, title = 'output validation error', detail?: string | object) {
-    super(status, title, detail)
-  }
-}
-
 export class PreconditionFailedError extends FineError {
   /** Default to 412 to tell clients that a prerequisite for this request was unmet. */
   constructor(status = 412, title = 'precondition failed', detail?: string | object) {

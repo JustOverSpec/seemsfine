@@ -2,42 +2,51 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 
+import type { CollectionDescription } from '#collections'
 import type { Datastore } from '#datastores'
 import type { RequestContext, ServerEnv } from '#middleware'
-import { Collection, resolveGraph, uniqueConstraints } from '#collections'
+import { Collection, describeCollection } from '#collections'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
-import { ConfigurationError, OutputValidationError } from '#errors'
+import { ConfigurationError } from '#errors'
 import { domain, httpLogging, requestContext } from '#middleware'
 import { TenantResource } from '#models'
 import { config, initializeConfig, initializeLogger, log, setActiveDatastore } from '#services'
 import { handleError, handleNotFound, parseJson, serviceUnavailable } from '#web/error-handler'
 import { readListQuery, readSelection } from '#web/query-params'
-import { listResponse, resourceResponse } from '#web/response'
+import { listResponse, resourceResponse, selectFields } from '#web/response'
 import { DeploymentController } from '../controllers/deployment-controller.ts'
 import { isTenantDomain } from '../web/middleware/domain.ts'
 import { Inclusion } from './inclusion.ts'
+import { prepareOpenApi } from './openapi/openapi.ts'
+import { checkReservedPaths, prepareCollectionPaths } from './startup/collections.ts'
+import { installConstraints } from './startup/constraints.ts'
+import { resolveGraph } from './startup/relationships.ts'
 
-export type CollectionAction = 'list' | 'create' | 'read' | 'update' | 'delete'
-
-export type RegistrationOptions = {
-  /** Require explicit approval before reading input or records so an omitted policy denies access. */
-  authorize?: (c: RequestContext, action: CollectionAction) => boolean | Promise<boolean>
+export type ApplicationDescription = {
+  deploymentMode: 'SOLO' | 'MULTI'
+  deploymentDomain: string
+  collections: CollectionDescription[]
+  tenants?: CollectionDescription
 }
 
 type ServerOptions = ConstructorParameters<typeof Hono>[0] & {
   /** Supply a caller-owned connection to keep it open across server shutdowns. */
   datastore?: Datastore
-  /** Set a separate tenant policy because built-in management runs before application middleware. */
-  authorizeTenants?: RegistrationOptions['authorize']
+  /** Set false to skip document generation and leave /openapi.json to the application. */
+  openApi?: boolean
 }
 
 type ServerServices = {
   datastore: Datastore
+  relationships: Awaited<ReturnType<typeof resolveGraph>>
+  description?: ApplicationDescription
+  openApi?: ReturnType<typeof prepareOpenApi>
 }
 
 const tenants = new Collection({
   name: 'tenants',
+  deletable: true,
   schema: TenantResource.refine((tenant) => isTenantDomain(tenant.domain), { path: ['domain'] }),
   controller: DeploymentController,
 })
@@ -45,16 +54,29 @@ const tenants = new Collection({
 export class FineServer extends Hono<ServerEnv> {
   static #active?: FineServer
   readonly #supplied?: Datastore
+  readonly #serveDocs: boolean
   readonly #inclusion = new Inclusion()
   readonly #collections = new Map<string, Collection>()
   #servicesReady?: ServerServices
   #opening?: Promise<ServerServices>
   #closing?: Promise<void>
 
-  /** Check readiness first so application handlers cannot run with partially initialized services. */
-  constructor({ datastore, authorizeTenants, ...options }: ServerOptions = {}) {
+  /**
+   * Check readiness before request logging because even the logger depends on startup. Bind datastore
+   * access to this opening so a delayed handler cannot resume on a replacement connection.
+   *
+   * In Multi, serve the document before domain lookup because the reserved docs host has no tenant record.
+   * Resolve the remaining hosts before dispatching management requests. The deployment host can list and
+   * create registrations, while a tenant host can manage only the registration selected by its hostname.
+   * Stop deployment requests here so they cannot reach application routes without a tenant.
+   *
+   * Hono runs handlers in registration order. Middleware added by the application runs too late to guard
+   * built-in documentation or management routes.
+   */
+  constructor({ datastore, openApi = true, ...options }: ServerOptions = {}) {
     super(options)
     this.#supplied = datastore
+    this.#serveDocs = openApi
     this.onError(handleError)
     this.notFound(handleNotFound)
     this.use(async (c, next) => {
@@ -72,6 +94,19 @@ export class FineServer extends Hono<ServerEnv> {
     })
     this.use(requestContext())
     this.use(httpLogging)
+    if (this.#serveDocs) {
+      this.get('/openapi.json', (c, next) => {
+        const url = new URL(c.req.url)
+
+        if (config.deploymentMode === 'MULTI' && url.hostname !== `docs.${config.deploymentDomain}`) return next()
+        const document = this.#servicesReady?.openApi
+
+        if (!document) return serviceUnavailable(c)
+        c.header('Cache-Control', 'private, no-store')
+
+        return c.json(document(url.origin))
+      })
+    }
     const resolveDomain = domain()
 
     this.use(async (c, next) => {
@@ -80,7 +115,7 @@ export class FineServer extends Hono<ServerEnv> {
       return resolveDomain(c, next)
     })
 
-    const management = this.#collectionHandlers(tenants, authorizeTenants)
+    const management = this.#collectionHandlers(tenants)
 
     this.use('/tenants', async (c, next) => {
       if (config.deploymentMode === 'SOLO') return next()
@@ -108,52 +143,77 @@ export class FineServer extends Hono<ServerEnv> {
     })
   }
 
-  /** Mount the collection's routes and retain its identity for relationship checks at startup. */
-  register(collection: Collection, { authorize }: RegistrationOptions = {}): void {
+  /**
+   * Register the routes now so they keep their position relative to application middleware.
+   * Resolve links at startup or during offline inspection so targets can be registered later.
+   */
+  register(collection: Collection): void {
     if (this.#opening || this.#closing) throw new Error('Register collections before calling app.open()')
-    const { name, path } = collection
-    const item = `${path}/:id` as const
-
-    // Reserve the name in both modes so a Solo collection cannot replace the tenant index in a shared database.
-    if (name === tenants.name) throw new TypeError('Collection tenants is reserved')
-    if (this.#collections.has(name)) throw new TypeError(`Collection ${name} is already registered`)
-
-    // Check both paths for overlap because a parameter can match a literal segment or another parameter.
-    const paths = [path.split('/'), item.split('/')]
-
-    for (const route of this.routes) {
-      if (route.method !== 'GET') continue
-      const existing = route.path.split('/')
-
-      for (const parts of paths) {
-        if (
-          parts.length === existing.length &&
-          parts.every(
-            (part, index) => part === existing[index] || part.startsWith(':') || existing[index]?.startsWith(':'),
-          )
-        )
-          throw new TypeError(`Collection path ${path} is already in use`)
-      }
-    }
-
-    const handlers = this.#collectionHandlers(collection, authorize)
+    const { path, itemPath } = prepareCollectionPaths(collection, this.#collections, this.routes, tenants.name)
+    const handlers = this.#collectionHandlers(collection)
 
     this.post(path, handlers.create)
     this.get(path, handlers.list)
-    this.get(item, (c) => handlers.read(c, c.req.param('id')))
-    this.patch(item, (c) => handlers.update(c, c.req.param('id')))
-    this.delete(item, (c) => handlers.delete(c, c.req.param('id')))
-    this.#collections.set(name, collection)
-    this.#inclusion.policies.set(collection, authorize)
+    this.get(itemPath, (c) => handlers.read(c, c.req.param('id')))
+    this.patch(itemPath, (c) => handlers.update(c, c.req.param('id')))
+    if (collection.deletable) this.delete(itemPath, (c) => handlers.delete(c, c.req.param('id')))
+    this.#collections.set(collection.name, collection)
   }
 
-  /** Share handlers so host-addressed tenant operations follow the same HTTP contract as ordinary collections. */
-  #collectionHandlers(collection: Collection, authorize: RegistrationOptions['authorize']) {
-    const { controller } = collection
+  /** Use the same validated graph for documentation and storage so aliases follow resolved relationships. */
+  #describe(
+    relationships: ServerServices['relationships'],
+    inclusions?: Map<string, Collection['inclusions']>,
+  ): ApplicationDescription {
+    return {
+      deploymentMode: config.deploymentMode,
+      deploymentDomain: config.deploymentDomain,
+      ...(config.deploymentMode === 'MULTI' && { tenants: describeCollection(tenants) }),
+      collections: Array.from(this.#collections.values(), (collection) =>
+        describeCollection(collection, relationships.get(collection.name), inclusions?.get(collection.name)),
+      ),
+    }
+  }
 
-    /** Require explicit approval and the applicable tenant scope so requests cannot default to unrestricted access. */
-    async function authorized(c: RequestContext, action: CollectionAction) {
-      if ((await authorize?.(c, action)) !== true) throw new HTTPException(403)
+  /**
+   * While running, reuse the graph from startup and copy the snapshot so a caller editing an example
+   * cannot change later descriptions. With the built-in document disabled, the first call pays the cost
+   * of generating the schemas.
+   *
+   * Offline, registrations can still change between calls. Resolve the graph again with a separate map
+   * for inclusion aliases so inspection needs no connection and cannot replace the live routing metadata.
+   */
+  async describe(): Promise<ApplicationDescription> {
+    const services = this.#servicesReady
+
+    if (services) {
+      services.description ??= this.#describe(services.relationships)
+
+      return structuredClone(services.description)
+    }
+
+    initializeConfig()
+    checkReservedPaths(this.#collections.values())
+    const inclusions = new Map<string, Collection['inclusions']>()
+    const relationships = await resolveGraph(this.#collections, inclusions)
+
+    return this.#describe(relationships, inclusions)
+  }
+
+  /**
+   * Share parsing, controller dispatch and response filtering across both kinds of routes. Application
+   * routes take the item ID from the path. Tenant management gets it from the hostname and uses the
+   * deployment registry, even when the request arrived on a tenant host.
+   *
+   * Validate selectors before fetching records so invalid fields also fail on empty pages. Keep the
+   * original record available for link lookup so a fieldset can omit a visible foreign key and
+   * still request the related record.
+   */
+  #collectionHandlers(collection: Collection) {
+    const { controller, visibleFields } = collection
+
+    /** Reject a changed tenant before an override can bypass the base controller's scope checks. */
+    function verifyScope(c: RequestContext) {
       if (collection !== tenants) Controller.resolveTenantScope(c)
     }
 
@@ -174,56 +234,54 @@ export class FineServer extends Hono<ServerEnv> {
     }
 
     return {
-      /** Validate the created record before returning 201 so the response exposes only permitted fields. */
+      /** Filter the controller result so a successful write cannot return private fields. */
       create: async (c: RequestContext) => {
-        await authorized(c, 'create')
+        verifyScope(c)
         const body = await parseJson(c, z.unknown())
         const data = await controller.create(c, body, parentIds(c))
 
-        return c.json(resourceResponse(await Controller.validateOutput(collection, data)), 201)
+        return c.json(resourceResponse(selectFields(data, visibleFields)), 201)
       },
 
-      /** Validate each result before expanding links so hidden fields cannot supply relationship IDs. */
+      /** Resolve the fieldset once so every record on the page uses the same selection. */
       list: async (c: RequestContext) => {
-        await authorized(c, 'list')
+        verifyScope(c)
         const url = new URL(c.req.url)
 
         const query = readListQuery(url.searchParams, collection.comparableFields)
         const selection = readSelection(url.searchParams, collection)
         const result = await controller.list(c, query, parentIds(c))
 
-        const outputs = await Promise.all(result.records.map((record) => Controller.validateOutput(collection, record)))
-        const records = await this.#inclusion.expand(this, c, selection, outputs)
+        const records = await this.#inclusion.expand(this, c, selection, result.records)
 
         return c.json(listResponse(url, query.page, { records, total: result.total }))
       },
 
-      /** Validate the authorized record before applying selectors so requests cannot recover hidden fields. */
+      /** Use the same inclusion path as list requests so both return the same visible fields. */
       read: async (c: RequestContext, id: string) => {
-        await authorized(c, 'read')
+        verifyScope(c)
         const selection = readSelection(new URL(c.req.url).searchParams, collection)
         const data = await this.#inclusion.get(c, collection, id, parentIds(c))
 
-        const output = await Controller.validateOutput(collection, data)
-        const [record] = await this.#inclusion.expand(this, c, selection, [output])
+        const [record] = await this.#inclusion.expand(this, c, selection, [data])
 
-        if (!record) throw new OutputValidationError()
+        if (!record) throw new HTTPException(500)
 
         return c.json(resourceResponse(record))
       },
 
-      /** Authorize the update before parsing the body so denied callers cannot probe validation rules. */
+      /** Filter the updated record so custom controller results follow the same rules as creates. */
       update: async (c: RequestContext, id: string) => {
-        await authorized(c, 'update')
+        verifyScope(c)
         const body = await parseJson(c, z.unknown())
         const data = await controller.update(c, id, body, parentIds(c))
 
-        return c.json(resourceResponse(await Controller.validateOutput(collection, data)))
+        return c.json(resourceResponse(selectFields(data, visibleFields)))
       },
 
       /** Pass the parent IDs to deletion so a record cannot be removed through the wrong parent route. */
       delete: async (c: RequestContext, id: string) => {
-        await authorized(c, 'delete')
+        verifyScope(c)
         await controller.delete(c, id, parentIds(c))
 
         return c.body(null, 204)
@@ -260,7 +318,14 @@ export class FineServer extends Hono<ServerEnv> {
     return this.#servicesReady.datastore
   }
 
-  /** Reserve the active server before startup so concurrent opens cannot publish competing connections. */
+  /**
+   * Reserve the active server slot before the first await. Concurrent calls on this instance
+   * share the same startup promise. Another server trying to open during that time gets a configuration error.
+   *
+   * A close followed by a reopen can replace the promise before the original attempt settles. Check its
+   * identity on both paths so a late success cannot publish a retired connection and a late failure
+   * cannot release the newer attempt's reservation.
+   */
   async open(): Promise<void> {
     if (!this.#opening) {
       if (FineServer.#active && FineServer.#active !== this) {
@@ -288,49 +353,45 @@ export class FineServer extends Hono<ServerEnv> {
     }
   }
 
-  /** Install resource constraints before admitting writes so even the first request must satisfy them. */
+  /**
+   * Finish the previous shutdown before touching storage. Install constraints before admitting writes
+   * so the first request follows the same rules as every later one.
+   *
+   * Prepare the document here too. A schema generation failure must leave the server unavailable and
+   * release any connection it opened. The caller retains ownership of a supplied connection on failure.
+   */
   async #initialize(): Promise<ServerServices> {
     if (this.#closing) await this.#closing
 
     initializeConfig()
-    const multi = config.deploymentMode === 'MULTI'
-
-    if (multi) {
-      for (const { path } of this.#collections.values()) {
-        if (path === '/tenant' || path === '/tenants') throw new TypeError(`Collection path ${path} is reserved`)
-      }
-    }
-
+    checkReservedPaths(this.#collections.values())
     await initializeLogger()
     const datastore = this.#supplied ?? (await openDatastore())
 
     try {
       const relationships = await resolveGraph(this.#collections)
 
-      if (!datastore.enforceRelationships && Array.from(relationships.values()).some((rules) => rules.length)) {
-        throw new TypeError('The datastore cannot enforce relationships')
-      }
+      await installConstraints(datastore, this.#collections.values(), tenants, relationships)
+      // Zod introspection runs dynamic defaults, so defer it when the built-in route is disabled.
+      const description = this.#serveDocs ? this.#describe(relationships) : undefined
+      const openApi = description && prepareOpenApi(description)
 
-      if (multi) await datastore.enforceUnique(tenants.name, uniqueConstraints(tenants))
+      if (!config.serverSilentStartup) console.error('🏢 datastore ready')
 
-      // Pass empty lists too so changes to a model can remove obsolete constraints.
-      for (const collection of this.#collections.values()) {
-        await datastore.enforceUnique(collection.name, uniqueConstraints(collection))
-      }
-      if (relationships.size) await datastore.enforceRelationships?.(relationships)
+      return { datastore, relationships, description, openApi }
     } catch (error) {
       if (!this.#supplied) await datastore.close()
       throw error
     }
-
-    if (!config.serverSilentStartup) console.error('🏢 datastore ready')
-
-    return { datastore }
   }
 
   /**
-   * Stop admitting requests immediately and close server-owned connections even if startup is still in progress.
-   * Stop the listener and drain active requests first if their handlers still need the datastore.
+   * Withdraw both access paths immediately so new requests and service imports cannot use a closing
+   * connection. If startup is pending, keep its promise long enough to release the connection it returns.
+   * A queued reopen waits for that release and retains the active server reservation.
+   *
+   * Drain in-flight requests before calling close(). It waits for startup and storage cleanup only,
+   * so a handler still running could lose access to its connection.
    */
   close(): Promise<void> {
     const opening = this.#opening
@@ -343,7 +404,7 @@ export class FineServer extends Hono<ServerEnv> {
     const closing = opening
       .then(
         ({ datastore }) => (this.#supplied ? undefined : datastore.close()),
-        // An unsuccessful open has already released any owned connection. Its caller receives the startup error.
+        // Leave startup errors to open() because startup already released any server-owned connection.
         () => undefined,
       )
       .finally(() => {

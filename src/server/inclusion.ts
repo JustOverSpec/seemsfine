@@ -7,9 +7,9 @@ import type { ParentIds } from '#controllers'
 import type { DatastoreOperations, DatastoreRecord } from '#datastores'
 import type { RequestContext } from '#middleware'
 import type { Selection } from '#web/query-params'
-import type { FineServer, RegistrationOptions } from './server.ts'
+import type { FineServer } from './server.ts'
 import { Controller } from '#controllers'
-import { OutputValidationError, RecordNotFoundError } from '#errors'
+import { RecordNotFoundError } from '#errors'
 import { ResourceResponse, selectFields } from '#web/response'
 import { readIncluded } from '../controllers/resource-controller.ts'
 
@@ -19,12 +19,19 @@ type Read = {
   target: Collection
   tenantId?: string
   record: DatastoreRecord
-  authorized: boolean
+  handled: boolean
 }
 
 const idSchema = z.uuid()
 
-/** Rebuild target paths from stored ancestor IDs so authorization sees the target’s own parent hierarchy. */
+/**
+ * Reconstruct each target's GET path from its stored ancestry. The source route may have different
+ * parents, so copying its parameters could dispatch a valid record through the wrong hierarchy.
+ *
+ * Keep both maps keyed by the original target ID as we climb the tree. Each row supplies its immediate
+ * parent's ID. Fetch that level in one batch only if another ancestor is needed to fill the path.
+ * Check IDs before inserting them into URLs so malformed stored values cannot alter the route.
+ */
 async function itemPaths(operations: DatastoreOperations, target: Collection, rows: Map<string, DatastoreRecord>) {
   const paths = new Map<string, string>()
   const current = new Map(rows)
@@ -64,24 +71,38 @@ async function itemPaths(operations: DatastoreOperations, target: Collection, ro
   return paths
 }
 
-/** Batch related records per request and reuse target GET routes to preserve their read policies. */
+/**
+ * Batch the storage reads for a page, then dispatch each distinct target through its normal GET route.
+ * This keeps middleware, controller overrides and field selection in the same order as a direct read.
+ *
+ * Associate each prefetched row with the exact Request passed back to Hono. Only that request can
+ * consume the row, even when several inclusions of the same URL overlap. Keeping the row outside
+ * context variables also keeps raw stored fields out of application middleware.
+ */
 export class Inclusion {
-  readonly policies = new Map<Collection, RegistrationOptions['authorize']>()
   readonly #requests = new WeakMap<Request, Read>()
 
-  /** Check the target, ID and tenant so a subrequest cannot consume another route’s prefetched record. */
+  /**
+   * Ordinary GETs go straight to the controller. An internal GET resolves the host again, so check
+   * the owner as well as the collection and ID before handing over the prefetched row. A hostname
+   * can move to another tenant between the batch lookup and this dispatch.
+   */
   get(c: RequestContext, target: Collection, id: string, parents: ParentIds) {
     const read = this.#requests.get(c.req.raw)
 
     if (!read) return target.controller.get(c, id, parents)
     if (read.target !== target || read.record.id !== id || read.tenantId !== Controller.resolveTenantScope(c).tenantId)
       throw new HTTPException(403)
-    read.authorized = true
+    read.handled = true
 
     return readIncluded(c, target, read.record, parents)
   }
 
-  /** Dispatch a distinct item once so custom controllers and output validators run as for a direct read. */
+  /**
+   * Re-enter the server with the caller's host and credentials so the target's middleware runs.
+   * Clear the source query to prevent recursive includes and leave the full visible record available
+   * for aliases that select different fields. Release the association even when dispatch fails.
+   */
   async #read(app: FineServer, c: RequestContext, target: Collection, record: DatastoreRecord, path: string) {
     const url = new URL(c.req.url)
 
@@ -89,19 +110,21 @@ export class Inclusion {
     url.search = ''
     const headers = new Headers(c.req.raw.headers)
 
+    // Keep caller credentials, but drop headers that could turn a target GET into a partial or bodyless response.
     for (const key of [...headers.keys()]) {
       if (key.startsWith('if-') || ['range', 'accept-encoding', 'content-length', 'transfer-encoding'].includes(key))
         headers.delete(key)
     }
     const request = new Request(url.href, { headers })
-    const read = { target, tenantId: Controller.resolveTenantScope(c).tenantId, record, authorized: false }
+    const read = { target, tenantId: Controller.resolveTenantScope(c).tenantId, record, handled: false }
 
     this.#requests.set(request, read)
     try {
       const response = await app.request(request, undefined, c.env)
 
-      if (response.status >= 500) throw new OutputValidationError()
-      if (!read.authorized || response.status !== 200) throw new HTTPException(403)
+      if (response.status >= 500) throw new HTTPException(500)
+      // Require the target handler to run because middleware can return 200 without retrieving a record.
+      if (!read.handled || response.status !== 200) throw new HTTPException(403)
 
       return ResourceResponse.parse(await response.json()).data
     } finally {
@@ -109,10 +132,17 @@ export class Inclusion {
     }
   }
 
-  /** Group links to the same collection so shared records need one lookup and one authorized representation. */
-  async expand(app: FineServer, c: RequestContext, { fields, includes }: Selection<Collection>, outputs: Data[]) {
+  /**
+   * Group links by target collection before collecting IDs across the page. For example, two aliases
+   * for the same person can share a single GET even if one selects a name and the other selects an email.
+   * Apply each alias's fieldset only when attaching the result to its source record.
+   *
+   * An absent or null link expands to null. A stored ID whose target has disappeared fails the request
+   * so callers can distinguish broken relationships from deliberately empty ones.
+   */
+  async expand(app: FineServer, c: RequestContext, { fields, includes }: Selection, outputs: Data[]) {
     // Keep the full output for link lookup so hiding a foreign key in the fieldset still allows inclusion.
-    const records = fields ? outputs.map((output) => selectFields(output, fields)) : outputs
+    const records = outputs.map((output) => selectFields(output, fields))
 
     if (!includes.size) return records
     // Reject copied routes because internal GET requests would bypass the outer Hono app’s middleware.
@@ -132,7 +162,6 @@ export class Inclusion {
         }
       }
 
-      if (!ids.size && (await this.policies.get(target)?.(c, 'read')) !== true) throw new HTTPException(403)
       const rows = ids.size ? await operations.getByIds(target.name, [...ids]) : new Map<string, DatastoreRecord>()
       const related = new Map<string, Data>()
       const paths = await itemPaths(operations, target, rows)
@@ -148,7 +177,7 @@ export class Inclusion {
       for (const [index, output] of outputs.entries()) {
         const record = records[index]
 
-        if (!record) throw new OutputValidationError()
+        if (!record) throw new HTTPException(500)
 
         for (const [name, { field, fields }] of links) {
           const id = output[field]

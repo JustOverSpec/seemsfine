@@ -3,7 +3,12 @@ import type { FineConfig } from '../config/config.ts'
 import { FineLogger } from '#logging'
 import { loadConfig } from '../config/config.ts'
 
-/** Use a temporary guard so imports work before startup and initialized services need no proxy. */
+/**
+ * Let modules import service bindings before startup without reading configuration or opening storage.
+ * The first property read on a placeholder explains which initialization step the caller missed.
+ * Initialization replaces the live export, so code that saved the placeholder in a local variable
+ * would keep throwing even after the real service became available.
+ */
 function unavailableService<T extends object>(message: string): T {
   return new Proxy(Object.freeze({}) as T, {
     /** Fail on the first property read so callers know which initialization step they missed. */
@@ -45,7 +50,11 @@ async function loadLogger() {
   log = configured
 }
 
-/** Share one startup attempt to avoid configuring the backend twice, and let callers retry after failure. */
+/**
+ * Standalone scripts and server startup can request the logger concurrently. Cache the promise from
+ * the first call so they share backend setup and the startup report across server lifetimes.
+ * Clear a failed attempt so the next call can retry instead of inheriting a permanent rejection.
+ */
 export function initializeLogger() {
   initialization ??= loadLogger().catch((error) => {
     initialization = undefined

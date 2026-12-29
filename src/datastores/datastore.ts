@@ -56,17 +56,25 @@ const temporal = {
   ]),
 }
 
+const equality = ['eq', 'ne'] as const
+const comparisons = [...equality, 'gt', 'gte', 'lt', 'lte'] as const
+
+/** Share the stored-type rules with OpenAPI so documented filters also pass datastore validation. */
+export function filterOperators(type: string): readonly (typeof comparisons)[number][] {
+  return type === 'number' || Object.hasOwn(temporal, type) ? comparisons : equality
+}
+
 export const ListFilter = z
   .object({
     field: z.string(),
     format: z.enum(['date', 'time', 'datetime']).optional(),
-    operator: z.enum(['eq', 'ne', 'gt', 'gte', 'lt', 'lte']).optional(),
+    operator: z.enum(comparisons).optional(),
     value: z.union([z.string(), z.number(), z.boolean()]),
   })
   .refine(({ value, format, operator }) => {
-    if (format) return temporal[format].safeParse(value).success
+    if (format && !temporal[format].safeParse(value).success) return false
 
-    return typeof value === 'number' || !operator || operator === 'eq' || operator === 'ne'
+    return !operator || filterOperators(format ?? typeof value).includes(operator)
   })
 
 export type ListFilter = z.infer<typeof ListFilter>
@@ -113,7 +121,11 @@ export interface DatastoreOperations {
   delete(collection: string, id: string): Promise<boolean>
 }
 
-/** Describe the target and deletion policy so adapters can enforce links within a single owner’s records. */
+/**
+ * Describe links within one owner. A parent determines a record's route, so its ID must always
+ * be present and non-null. Other links can be optional, nullable or both. A setNull action needs
+ * explicit permission to store null because clearing a link keeps the field on the record.
+ */
 export const Relationship = z
   .strictObject({
     field: z.string().refine((field) => !['id', 'createdAt', 'updatedAt', 'tenantId'].includes(field)),
@@ -162,7 +174,7 @@ export interface Datastore {
   close(): Promise<void>
 }
 
-/** Open a standalone datastore without publishing it to the server. The caller owns cleanup. */
+/** Open a caller-owned connection so standalone scripts can use storage without starting the server. */
 export async function openDatastore(): Promise<Datastore> {
   // The adapter uses the schemas above, so load it after this module initializes.
   const { createSqliteDatastore } = await import('./sqlite/sqlite.ts')

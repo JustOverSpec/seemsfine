@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { z } from 'zod'
 
+import type { ResourceModel } from 'seemsfine/models'
 import { NamedResource, Resource } from 'seemsfine/models'
 
 const resource = {
@@ -9,11 +10,17 @@ const resource = {
   updatedAt: '2025-06-02T12:00:00.000Z',
 }
 
-test('resources contain only a UUID and ISO timestamps as strings', () => {
+test('resources are enabled by default and accept only boolean states', () => {
+  expect(Resource.parse(resource).enabled).toBe(true)
+  expect(Resource.parse({ ...resource, enabled: false }).enabled).toBe(false)
+  expect(Resource.safeParse({ ...resource, enabled: 'false' }).success).toBe(false)
+})
+
+test('resources contain a UUID and ISO timestamps as strings', () => {
   const parsed: Resource = Resource.parse(resource)
 
-  expect(parsed).toEqual(resource)
-  expect(Resource.parse({ ...resource, name: 'Acme', description: 'Widgets' })).toEqual(resource)
+  expect(parsed).toEqual({ ...resource, enabled: true })
+  expect(Resource.parse({ ...resource, name: 'Acme', description: 'Widgets' })).toEqual({ ...resource, enabled: true })
   expect(Resource.safeParse({ ...resource, id: '123' }).success).toBe(false)
 
   for (const field of ['createdAt', 'updatedAt']) {
@@ -21,7 +28,7 @@ test('resources contain only a UUID and ISO timestamps as strings', () => {
   }
 })
 
-const named: NamedResource = { ...resource, name: 'Acme Widgets' }
+const named: NamedResource = { ...resource, enabled: true, name: 'Acme Widgets' }
 
 test('named resources require a name of 2 to 64 characters', () => {
   expect(NamedResource.safeParse(resource).success).toBe(false)
@@ -46,11 +53,11 @@ test('descriptions may be absent, null or 1 to 128 characters long', () => {
   }
 })
 
-test('the order example normalizes references, defaults quantities and rejects nonpositive totals', async () => {
+test('the order example preserves reference padding, defaults quantities and rejects nonpositive totals', async () => {
   const { Order } = await import('../../examples/06-data-models.ts')
   const order = { ...named, reference: '  A123 ', total: 5 }
 
-  expect(Order.parse(order)).toEqual({ ...named, reference: 'A123', total: 5, quantity: 1 })
+  expect(Order.parse(order)).toEqual({ ...order, quantity: 1 })
   expect(Order.safeParse({ ...order, reference: 'A', total: 1, quantity: 1 }).success).toBe(true)
 
   for (const value of [-1, 0]) {
@@ -62,14 +69,14 @@ test('the order example normalizes references, defaults quantities and rejects n
   expect(Order.safeParse({ ...order, reference: '  ' }).success).toBe(false)
 })
 
-test('applications can extend a resource without a name using async transforms and refinements', async () => {
+test('applications can extend a resource without a name using a pure async refinement', async () => {
   const Event = Resource.extend({
-    code: z.string().transform(async (code) => code.toUpperCase()),
-  }).refine((event) => event.code !== 'RESERVED')
+    code: z.string(),
+  }).refine(async (event) => event.code !== 'RESERVED') satisfies ResourceModel
 
   type Event = z.infer<typeof Event>
   const event: Event = await Event.parseAsync({ ...resource, code: 'open' })
 
-  expect(event).toEqual({ ...resource, code: 'OPEN' })
-  expect((await Event.safeParseAsync({ ...event, code: 'reserved' })).success).toBe(false)
+  expect(event).toEqual({ ...resource, enabled: true, code: 'open' })
+  expect((await Event.safeParseAsync({ ...event, code: 'RESERVED' })).success).toBe(false)
 })

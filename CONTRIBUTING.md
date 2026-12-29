@@ -1,62 +1,60 @@
 # Contributing to SeemsFine
 
-This guide covers how to propose, build, test and review a change, whether you write the code yourself or work with a coding agent. The [SeemsFine coding standards](CODING_STANDARDS.md) cover naming, layout, configuration, TypeScript and where tests go. Read both before you start.
+Read the [coding standards](CODING_STANDARDS.md) before designing, implementing or reviewing a change. For routine work, think through the steps privately and raise only choices that materially affect the result.
 
-## Propose structural changes first
+## Work through a real example
 
-For a new area or substantial restructuring, propose and agree on these before implementing:
+Start with the developer’s problem. Show the simplest application code that solves it. What works by default? What must the developer declare or override? What must the framework guarantee?
 
-- **Directory layout:** where the new or moved files go.
-- **Responsibilities:** what each part owns.
-- **Dependency direction:** which parts may import which.
+A salon needs to store a booking reference privately. The [booking controller](README.md#customize-a-controller) declares `static readonly omit = ['reference']`. SeemsFine accepts the reference on creation, omits it from registered responses and rejects `GET /bookings?fields=reference` with `422`. Developers calling the controller directly choose what their own handlers return.
 
-Routine changes need no proposal.
+Trace startup and one request. What can the server resolve once? What must it check each time? When something fails, what does the caller see and what has already been saved?
 
-## Reuse before you add
+## Choose the smallest change
 
-Check the nearest existing implementation first and reuse what fits. Where the coding standards are silent, follow the nearest established pattern.
+Check nearby SeemsFine code, call sites, tests and examples. Consult [Multi21 for relevant designs](AGENTS.md#using-the-archives). Look for an existing extension point or a native Hono or Zod feature. Identify what you can reuse or delete and what falls outside the request.
 
-Before adding a non-obvious file, abstraction or second source of truth, ask what would be worse if you extended the existing code instead. If there is a concrete downside, explain it in the change description. If there isn't, extend the existing code.
+For a new area or substantial restructuring, agree on the directory layout, what each part owns and which parts may import each other before implementing. Routine changes need no proposal. Revisit settled decisions only when new evidence changes the tradeoff.
 
 ## Test behavior through public APIs
 
-Every behavior change needs tests that:
+Cover each changed behavior and its failure cases at the public API that owns it. Derive expected results independently from a specification or worked example. When a failed write could leave data behind, verify the stored result through a subsequent read.
 
-- exercise the behavior through a public API
-- cover the relevant failure cases
-- take expected values from an independent source, such as a specification or worked example, instead of repeating the implementation's logic
+Mirror `src/` under `tests/`. Exercise example routes through `app.request()` and test invalid startup settings through initialization. Add tests at another level only when they catch a distinct failure.
 
-We recommend writing the test first, one behavior at a time. You don't need to prove that it failed before you wrote the code.
+In Strict, take one public behavior at a time. Run the test and confirm it fails for the intended reason. Make the smallest change that passes it, then repeat. Report the failing and passing results.
 
-For documentation or mechanical changes, use checks that suit the change, such as opening the links you edited.
+## Review for simplicity
+
+Both the implementer and the independent reviewer should check the agreed behavior and look for [simpler ways to preserve it](CODING_STANDARDS.md#simplicity-and-responsibility).
+
+- Trace each addition to a requirement or a failure it prevents. What would get worse if you deleted it, extended existing code or used a native feature?
+- Can a reader follow the main path without chasing unrelated helpers? Look for duplicated rules and repeated work that one declaration or startup check could replace.
+- Can defaults cover the current case? Challenge abstractions for future features and safeguards against hypothetical application mistakes.
+- Challenge the tests too. If a test expects a `500` because validation failed after a save, question the order of work. Validate before saving and check that rejection leaves the record unchanged.
 
 ## Run the checks
 
-With [Bun](https://bun.sh) installed, run these from the repository root:
+For every code change, run both commands from the repository root with Bun installed.
 
 ```sh
 bun install --frozen-lockfile
 bun run check
 ```
 
-`bun run check` runs TypeScript, Biome and the Bun tests. All three must pass.
+TypeScript, Biome and the Bun tests must pass. For mechanical code changes, also check that behavior stayed the same, for example by comparing generated output.
 
-## Describe the change
+For documentation-only changes, follow edited links and verify the affected commands or examples.
 
-Include:
+## Walk through the change
 
-- what changed and why
-- the agreed proposal, if there was one, and any departures from it
-- the reason for any non-obvious new file, abstraction or source of truth
-- how you tested it, including anything you couldn't check
+For nontrivial changes, give one walkthrough in six parts. Group related functions by behavior.
 
-## Review a change
+1. **Consumer experience** — Show the problem and the application code that solves it.
+2. **API** — Explain the defaults, extension points and failure cases.
+3. **Execution** — Trace startup, request handling and persistence in order.
+4. **Architecture** — Compare the layout, responsibilities and imports with the agreed design. Explain any departures.
+5. **Complexity** — Show what you reused or removed and why any new file, abstraction or source of truth earns its place.
+6. **Evidence and open decisions** — Connect the requirements to test results. Report gaps and any unresolved tradeoffs.
 
-Check that:
-
-- it does what was agreed
-- its structure and dependencies match any proposal, with departures explained
-- it reuses existing code, and additions have a concrete reason
-- its tests meet the [testing rules](#test-behavior-through-public-apis)
-- it follows the [coding standards](CODING_STANDARDS.md)
-- the [required checks](#run-the-checks) pass
+Batch related revisions where practical. In Strict, verify the revised change, complete independent review and obtain Stephen’s explicit approval before staging.

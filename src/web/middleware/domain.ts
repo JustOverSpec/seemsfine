@@ -7,7 +7,11 @@ import { config } from '#services'
 
 const resolved = new WeakMap<RequestContext, TenantResource>()
 
-/** Reject a replaced context value before an application handler can switch the datastore owner. */
+/**
+ * Freeze the resolved record during lookup and keep its identity separately from Hono's writable
+ * context variables. A later middleware can replace c.var.tenant even when the record itself is frozen.
+ * Check the original object before handing out its ID so a replacement cannot change the datastore owner.
+ */
 export function requireTenantId(c: RequestContext) {
   const tenant = resolved.get(c)
 
@@ -29,7 +33,14 @@ export function isTenantDomain(hostname: string) {
   )
 }
 
-/** Distinguish the deployment host from registered tenant hosts so only tenant requests carry an owner. */
+/**
+ * Let the deployment host continue without an owner so it can manage registrations. For every tenant
+ * host, look up the URL hostname in deployment scope before selecting any tenant storage.
+ *
+ * Request one row but check the total as well. A missing, malformed or ambiguous match must stop
+ * dispatch because there is no unique owner for the request. The enabled flag controls listing only,
+ * so disabling a registration leaves its hostname resolvable.
+ */
 export function domain(): MiddlewareHandler<ServerEnv> {
   return async (c, next) => {
     const url = URL.parse(c.req.url)

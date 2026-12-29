@@ -58,7 +58,11 @@ export class FineLogger {
     return new FineLogger(backend)
   }
 
-  /** Load just the configured backend so applications can omit the other logging packages. */
+  /**
+   * Resolve optional peers before importing the selected adapter so a missing dependency produces
+   * an actionable install message. Importing all adapters at module load would require applications
+   * to install every logging library, even when they never initialize a logger.
+   */
   static async #createBackend(): Promise<LoggerBackend> {
     switch (config.serverLogLibrary) {
       case 'pino': {
@@ -86,7 +90,13 @@ export class FineLogger {
     }
   }
 
-  /** Apply caller redaction first so the instance ID wins. If redaction fails, omit all caller fields. */
+  /**
+   * Honor a caller's top-level toJSON before adding the trusted instance ID. Copy the redacted
+   * fields so a backend can edit its own event even when the caller froze the original object.
+   *
+   * If serialization fails or returns something other than a field map, keep the message and
+   * instance ID alone. Falling back to the original fields could expose values meant to be hidden.
+   */
   #prepareLogFields(fields: LogFields): LogFields {
     const instanceId = FineLogger.#instanceId
 

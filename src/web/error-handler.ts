@@ -26,7 +26,15 @@ export function serviceUnavailable(c: Context) {
   )
 }
 
-/** Log the original exception and keep server diagnostics out of the response. */
+/**
+ * Keep the original exception in the logs and build a fresh JSON response. A declared client error
+ * can supply a public message, while server failures may contain private diagnostics. Report request
+ * validation issues by path and code because even a custom Zod message can contain submitted values.
+ *
+ * Hono can carry headers over from both the context and an HTTPException response. Discard headers
+ * describing the replaced body and retain protocol headers such as Retry-After without duplicating
+ * values already present on the new response.
+ */
 export function handleError<V extends RequestVariables>(error: Error, c: Context<{ Variables: V }>) {
   // Clear inherited body headers so Hono cannot reuse the old length or encoding for the JSON error.
   for (const name of bodyHeaders) c.header(name, undefined)
@@ -93,7 +101,11 @@ export function handleError<V extends RequestVariables>(error: Error, c: Context
   return response
 }
 
-/** Parse and validate a JSON request body at the boundary where failures are known to be input errors. */
+/**
+ * Catch syntax errors only while reading the request body. Invalid JSON gets a 400, while a valid
+ * document rejected by the schema gets a 422. Run validation outside the catch so a SyntaxError
+ * thrown by application code cannot be mistaken for malformed client input.
+ */
 export async function parseJson<T>(c: Context, schema: ZodType<T>): Promise<T> {
   let body: unknown
 

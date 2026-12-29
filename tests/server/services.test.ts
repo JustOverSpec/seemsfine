@@ -15,6 +15,8 @@ test.each([
   const cwd = mkdtempSync(join(tmpdir(), 'seemsfine-logger-'))
 
   try {
+    // Resolve imports from a temporary copy so the repository's installed logging backends cannot mask
+    // a missing optional dependency. Keep pino available when testing the separate pretty printer.
     cpSync(join(root, 'src'), join(cwd, 'src'), { recursive: true })
     cpSync(join(root, 'package.json'), join(cwd, 'package.json'))
     mkdirSync(join(cwd, 'node_modules'))

@@ -28,7 +28,12 @@ export class SqliteDatastore implements Datastore {
   #closed = false
   #recordsReady = false
 
-  /** Read the schema version on open so an unreadable database fails during startup. */
+  /**
+   * Enable recursive triggers on each connection so a cascade can continue through several levels
+   * of the same relationship. Prefer WAL for concurrent readers, but a busy writer may prevent
+   * switching modes. Reading the schema version then distinguishes a usable file from an unreadable
+   * one, which a constant query could miss because it needs no database pages.
+   */
   constructor(path?: string) {
     if (path === undefined) {
       initializeConfig()

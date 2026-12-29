@@ -1,6 +1,4 @@
-import type { z } from 'zod'
-
-import type { ComparableFields, FieldType } from '#collections'
+import type { Collection, ComparableFields, FieldType } from '#collections'
 import type { QueryParams } from '#collections/list-query'
 import type { ListSort } from '#datastores'
 import { PaginationParams, repeatedFilter, resolveFilter, validateSort } from '#collections/list-query'
@@ -30,40 +28,44 @@ function readNames(query: URLSearchParams, name: string) {
 }
 
 /**
- * Check field names against the output schema so selectors cannot expose hidden fields.
+ * Check field names against the visible model fields so selectors cannot expose hidden fields.
  * Omitting the fieldset keeps all permitted fields. An empty one keeps only the ID, if permitted.
  */
-function readFieldset(query: URLSearchParams, output: z.ZodObject, name: string) {
+function readFieldset(query: URLSearchParams, visible: ReadonlySet<string>, name: string) {
   const fields = readNames(query, name)
 
-  if (!fields) return undefined
+  if (!fields) return visible
 
   for (const field of fields) {
-    if (!field || !Object.hasOwn(output.shape, field)) throw new InputValidationError(422, 'invalid fieldset', name)
+    if (!field || !visible.has(field)) throw new InputValidationError(422, 'invalid fieldset', name)
   }
-  if (Object.hasOwn(output.shape, 'id')) fields.add('id')
+  if (visible.has('id')) fields.add('id')
 
   return fields
 }
 
-export type Selection<T> = {
-  fields?: Set<string>
-  includes: Map<string, { field: string; target: T; fields?: Set<string> }>
+export type Selection = {
+  fields: ReadonlySet<string>
+  includes: Map<string, { field: string; target: Collection; fields: ReadonlySet<string> }>
 }
 
-/** Validate fields and relationships before lookup so invalid selectors fail even for empty pages and null links. */
-export function readSelection<T extends { outputValidator: z.ZodObject }>(
-  query: URLSearchParams,
-  collection: { outputValidator: z.ZodObject; inclusions: ReadonlyMap<string, { field: string; target: T }> },
-): Selection<T> {
-  const fields = readFieldset(query, collection.outputValidator, 'fields')
-  const includes: Selection<T>['includes'] = new Map()
+/**
+ * Resolve includes before reading their fieldsets so query order has no effect. Each alias gets its
+ * own copy of the link because two aliases can point to the same collection with different selections,
+ * and request-specific fields must never leak into the registered collection.
+ *
+ * Validate against the target schema before lookup so an invalid field fails even on an empty page
+ * or a null link. Otherwise the same query could start failing as records are added.
+ */
+export function readSelection(query: URLSearchParams, collection: Collection): Selection {
+  const fields = readFieldset(query, collection.visibleFields, 'fields')
+  const includes: Selection['includes'] = new Map()
 
   for (const name of readNames(query, 'include') ?? []) {
     const link = collection.inclusions.get(name)
 
     if (!link) throw new InputValidationError(422, 'unknown relationship', 'include')
-    includes.set(name, { ...link })
+    includes.set(name, { ...link, fields: link.target.visibleFields })
   }
 
   for (const name of query.keys()) {
@@ -73,7 +75,7 @@ export function readSelection<T extends { outputValidator: z.ZodObject }>(
     const link = includes.get(alias)
 
     if (!link) throw new InputValidationError(422, 'unsupported query parameter', name)
-    link.fields = readFieldset(query, link.target.outputValidator, name)
+    link.fields = readFieldset(query, link.target.visibleFields, name)
   }
 
   return { fields, includes }
@@ -82,10 +84,19 @@ export function readSelection<T extends { outputValidator: z.ZodObject }>(
 /**
  * Read pagination, filters and sorting while leaving unrelated parameters to the application.
  * Reject unsupported forms of these parameters because silently ignoring one could return the wrong records.
+ *
+ * Collect names before parsing values so a repeated parameter fails at its first position even when
+ * its first value is invalid. The map retains insertion order, so an earlier invalid sort can still
+ * take precedence over a later repeated filter.
+ *
+ * Match a complete field name before splitting off an operator. If the literal field price][gt exists,
+ * filter[price][gt] selects it by equality. Otherwise the same spelling asks for prices above a bound.
+ * Keep describeListParameters in sync so clients see exactly the interpretation the server will use.
  */
 export function readListQuery(query: URLSearchParams, fields: ComparableFields): QueryParams {
   const params = new Map<string, string | undefined>()
   const filters: ListFilter[] = []
+  // Track field and operator pairs separately because filter[x] and filter[x][eq] name the same comparison.
   const seen = new Set<string>()
   let sort: ListSort[] = []
 
@@ -104,7 +115,6 @@ export function readListQuery(query: URLSearchParams, fields: ComparableFields):
       continue
     }
 
-    // Try the whole field name first so literal brackets cannot be mistaken for an operator.
     const content = /^filter\[(.*)\]$/.exec(name)?.[1] ?? ''
     const match = fields.has(content) ? null : /^(.*)\]\[([^\]]+)$/.exec(content)
     const field = match?.[1] ?? content

@@ -4,12 +4,12 @@ import { ResourceResponse } from 'seemsfine/web'
 
 import { Order } from './06-data-models.ts'
 
-// Local Solo demo only. Anyone who can reach this server can read and change every order.
+// Bind this Solo demo to loopback because anyone who can reach the server can read and change every order.
 // FINE_SERVER_LISTEN_IP=127.0.0.1 bun examples/07-model-persistence.ts
 const app = new FineServer({ datastore: createSqliteDatastore(':memory:') })
 const orders = new Collection({ name: 'orders', schema: Order })
 
-app.register(orders, { authorize: () => true })
+app.register(orders)
 await app.open()
 
 // In Multi, use the tenant's registered hostname so the server can scope each request to its owner.

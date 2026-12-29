@@ -3,8 +3,13 @@ import { InputValidationError } from '#errors'
 import { buildFieldPath, validateIdentifier } from './sql.ts'
 
 /**
- * Compare integer UTC seconds and exact fractional digits as a pair. SQLite rounds fractions and limits offsets
- * to 14 hours, so let it parse only the local whole seconds and apply the explicit offset ourselves.
+ * ISO dates sort in calendar order as written. For times and datetimes, compare whole seconds
+ * first and fractional digits second. SQLite rounds fractional seconds, so keep the digits as
+ * text and trim trailing zeros. This makes .1 and .100 equal while preserving .1001 as later.
+ *
+ * Parse only the local whole seconds, allowing datetimes to omit seconds. Subtract the signed
+ * offset ourselves because SQLite limits offsets to 14 hours. Without an offset or with Z, the
+ * clock value needs no adjustment.
  */
 function buildTimestampExpression(value: string, format: 'date' | 'time' | 'datetime') {
   if (format === 'date') return value
@@ -21,7 +26,18 @@ function buildTimestampExpression(value: string, format: 'date' | 'time' | 'date
     FROM (SELECT ${value} AS stamp))`
 }
 
-/** Share the owner and filters so the count matches the page. Break ties by rowid for stable pagination. */
+/**
+ * Build one owner and filter clause for both reads so the total includes every match, even on
+ * an empty page. Keep sort paths separate from the shared bindings because only the page query
+ * uses them. Break ties by rowid so equal values keep insertion order across pages.
+ *
+ * Ordinary equality compares JSON text to distinguish values such as true and 1. Temporal filters
+ * use the same date or time expression for every operator, so equivalent timestamps compare equal.
+ * The enabled flag has its own test because older records can omit it.
+ *
+ * Check types before comparing unequal values or ranges. Otherwise SQLite's storage class ordering
+ * could make an unrelated JSON type satisfy the filter.
+ */
 export function buildListQuery(collection: string, owner: string, page: ListPage) {
   const { filters = [], sort = [] } = page
   const values = [validateIdentifier(collection), owner]
@@ -37,6 +53,10 @@ export function buildListQuery(collection: string, owner: string, page: ListPage
 
       matching += ` AND json_type(document, ?) = 'text' AND ${stored} ${comparison} ${expected}`
       values.push(path, path, value)
+    } else if (field === 'enabled' && typeof value === 'boolean') {
+      // Only a missing flag defaults to true. Match JSON boolean types to exclude nulls and numeric lookalikes.
+      matching += " AND coalesce(json_type(document, ?), 'true') = ?"
+      values.push(path, String(operator === 'ne' ? !value : value))
     } else if (collection === 'tenants' && field === 'domain' && operator === 'eq') {
       // SQLite can seek the unique expression index only when the JSON path is a literal.
       matching += ` AND NULLIF(document -> '$."domain"', 'null') = ?`
@@ -60,7 +80,15 @@ export function buildListQuery(collection: string, owner: string, page: ListPage
     }
   }
 
-  const order = sort.map(({ descending }) => `json_extract(document, ?) ${descending ? 'DESC' : 'ASC'}, `).join('')
+  const order = sort
+    .map(({ field, descending }) => {
+      // Default before extracting the JSON value so explicit nulls retain their original sort position.
+      const value =
+        field === 'enabled' ? "json_extract(coalesce(document -> ?, 'true'), '$')" : 'json_extract(document, ?)'
+
+      return `${value} ${descending ? 'DESC' : 'ASC'}, `
+    })
+    .join('')
   const paths = sort.map(({ field }) => buildFieldPath(field))
 
   return {

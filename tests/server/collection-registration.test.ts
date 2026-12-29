@@ -8,7 +8,6 @@ import { Order } from '../../examples/06-data-models.ts'
 import { runScript } from '../run-script.ts'
 
 const orders = new Collection({ name: 'orders', schema: Order })
-const allow = { authorize: () => true }
 
 test('collections must be registered before startup begins', async () => {
   const app = new FineServer()
@@ -26,7 +25,7 @@ test('collections must be registered before startup begins', async () => {
 test('a registered collection follows the server connection across open and close', async () => {
   const app = new FineServer()
 
-  app.register(orders, allow)
+  app.register(orders)
 
   expect((await app.request('/orders')).status).toBe(503)
   try {
@@ -53,7 +52,7 @@ test('each opening enforces the declared unique fields before admitting writes',
   const input = { name: 'First order', reference: 'A123', total: 5 }
   const request = { method: 'POST', body: JSON.stringify(input) }
 
-  app.register(orders, allow)
+  app.register(orders)
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -94,15 +93,15 @@ test('Multi requires a trusted tenant and isolates reads, writes and uniqueness 
     import { Collection, FineServer } from 'seemsfine'
     import { Controller } from 'seemsfine/controllers'
     import { Order } from './examples/06-data-models.ts'
-    const app = new FineServer({ authorizeTenants: () => true })
+    const app = new FineServer()
     class CustomController extends Controller {
-      /** A custom read must still require a valid owner. */
+      /** Skip super.get() to verify that the server checks the tenant before a custom read can return data. */
       async get() { return { name: 'custom' } }
     }
     const custom = new Collection({ name: 'custom', schema: Order, controller: CustomController })
 
-    app.register(custom, { authorize: () => true })
-    app.register(new Collection({ name: 'orders', schema: Order }), { authorize: () => true })
+    app.register(custom)
+    app.register(new Collection({ name: 'orders', schema: Order, deletable: true }))
     const input = { name: 'First order', reference: 'A123', total: 5 }
     const post = name => app.request('http://' + name + '.seemsfine.localhost/orders', {
       method: 'POST', body: JSON.stringify(input)
@@ -172,7 +171,7 @@ test('named compound constraints report their name without disclosing conflictin
   }).meta({ constraints: { compoundUnique: [{ name: 'supplierReference', fields: ['supplier', 'reference'] }] } })
   const body = JSON.stringify({ name: 'First order', reference: 'A123', supplier: 'Acme', total: 5 })
 
-  app.register(new Collection({ name: 'orders', schema }), allow)
+  app.register(new Collection({ name: 'orders', schema }))
   try {
     await app.open()
     expect((await app.request('/orders', { method: 'POST', body })).status).toBe(201)
@@ -196,7 +195,7 @@ test('named individual constraints ignore ASCII case when requested beneath a wr
       .optional(),
   })
 
-  app.register(new Collection({ name: 'orders', schema }), allow)
+  app.register(new Collection({ name: 'orders', schema }))
   try {
     await app.open()
 
@@ -276,5 +275,33 @@ test.each([null, ''])('malformed compoundUnique %j preserves the existing constr
   } finally {
     await app.close()
     await datastore.close()
+  }
+})
+
+test('only deletable collections register DELETE', async () => {
+  const app = new FineServer()
+  const items = new Collection({ name: 'items', schema: Order })
+  const drafts = new Collection({ name: 'drafts', schema: Order, deletable: true })
+
+  app.register(items)
+  app.register(drafts)
+  await app.open()
+  try {
+    for (const [path, expected] of [
+      ['/items', 404],
+      ['/drafts', 204],
+    ] as const) {
+      const created = await app.request(path, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'New order', reference: 'A123', total: 5 }),
+      })
+      const { data } = z.object({ data: Order }).parse(await created.json())
+      const item = `${path}/${data.id}`
+
+      expect((await app.request(item, { method: 'DELETE' })).status).toBe(expected)
+      expect((await app.request(item)).status).toBe(path === '/items' ? 200 : 404)
+    }
+  } finally {
+    await app.close()
   }
 })

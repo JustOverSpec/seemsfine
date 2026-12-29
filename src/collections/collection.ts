@@ -1,13 +1,15 @@
 import { z } from 'zod'
 
 import type { Relationship } from '#datastores'
-import type { Resource } from '#models'
+import type { ResourceModel } from '#models'
 import type { ComparableFields } from './query-fields.ts'
 import { Controller } from '#controllers'
+import { Resource } from '#models'
+import { isReadOnly } from '../models/resource.ts'
+import { resolveRelationships } from '../server/startup/relationships.ts'
+import { checkSchemaDeclarations } from '../server/startup/schemas.ts'
 import { comparableFields } from './query-fields.ts'
-import { resolveRelationships } from './relationships.ts'
-
-export type ResourceModel = typeof Resource
+import { apiIdentifierValidator, collectionPathValidator, strictInput } from './validators.ts'
 
 export type Reference = Collection | { collection: Collection; as?: string; onDelete?: Relationship['onDelete'] }
 
@@ -15,55 +17,24 @@ export type CollectionOptions<M extends ResourceModel = ResourceModel> = {
   name: string
   schema: M
   path?: string
+  deletable?: boolean
   parent?: Collection | { collection: Collection; as?: string; onDelete?: 'restrict' | 'cascade' }
   parentIdField?: string
   references?: Partial<Record<Exclude<keyof M['shape'], keyof ResourceModel['shape']>, Reference>>
-  createInputValidator?: z.ZodObject
-  updateInputValidator?: z.ZodObject
-  outputValidator?: z.ZodObject
-  /** Build the controller after its validators so it can handle direct calls before registration. */
-  controller?: new (
-    collection: Collection<M>,
-  ) => Controller<M>
-}
-
-export const managedFields = { id: true, createdAt: true, updatedAt: true } as const
-
-/** Keep collection names, inclusion aliases and parent parameters safe as literal URL segments. */
-export function isName(value: unknown) {
-  return typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value)
-}
-
-/** Reuse stored values for shared fields so only replacement validators can transform them again. */
-function outputField(source: z.core.$ZodType | undefined, output: z.core.$ZodType): z.core.$ZodType {
-  if (output === source) return z.unknown().optional()
-  if (output instanceof z.ZodObject && source instanceof z.ZodObject) return outputFields(source, output)
-
-  // Clone containers so their output checks still apply to the projected values.
-  if (output instanceof z.ZodArray && source instanceof z.ZodArray) {
-    return z.clone(output, { ...output.def, element: outputField(source.element, output.element) })
+  controller?: {
+    readonly createInput?: z.ZodObject
+    readonly updateInput?: z.ZodObject
+    readonly omit?: readonly string[]
+    /** Resolve the controller's schemas first so direct calls work before registration. */
+    new (collection: Collection<M>): Controller<M>
   }
-  if (
-    (output instanceof z.ZodOptional && source instanceof z.ZodOptional) ||
-    (output instanceof z.ZodNullable && source instanceof z.ZodNullable)
-  ) {
-    return z.clone(output, { ...output.def, innerType: outputField(source.unwrap(), output.unwrap()) })
-  }
-
-  return output
-}
-
-/** Strip undeclared fields so legacy data stays private while the output object still runs its refinements. */
-function outputFields(model: z.ZodObject, output: z.ZodObject): z.ZodObject {
-  const fields = Object.entries(output.shape).map(([key, field]) => [key, outputField(model.shape[key], field)])
-
-  return output.safeExtend(Object.fromEntries(fields)).strip()
 }
 
 export class Collection<M extends ResourceModel = ResourceModel> {
   readonly name: string
   readonly schema: M
   readonly path: string
+  readonly deletable: boolean
   readonly parent?: Collection
   readonly parentIdField?: string
   readonly references: Readonly<Record<string, Reference>>
@@ -72,42 +43,67 @@ export class Collection<M extends ResourceModel = ResourceModel> {
   readonly controller: Controller<M>
   readonly createInputValidator: z.ZodObject
   readonly updateInputValidator: z.ZodObject
-  readonly outputValidator: z.ZodObject
-  readonly queryFields: ReadonlySet<string>
+  readonly visibleFields: ReadonlySet<string>
   readonly #overrides: { create?: z.ZodObject; update?: z.ZodObject }
   #comparableFields?: ComparableFields
+  #inputSchemasReady = false
 
-  /** Wait until the first list query so lazy schemas can refer to models declared later. */
+  /** Discover queryable fields on first use so lazy schemas can refer to models declared later. */
   get comparableFields() {
-    this.#comparableFields ??= comparableFields(this.schema, this.queryFields)
+    this.#comparableFields ??= comparableFields(this.schema, this.visibleFields)
 
     return this.#comparableFields
   }
 
   /** Resolve registered targets by identity so a namesake cannot supply the datastore’s relationship rules. */
-  async relationships(collections: ReadonlyMap<string, Collection>): Promise<Relationship[]> {
-    return resolveRelationships(this, this.#parentOptions, collections)
+  async relationships(
+    collections: ReadonlyMap<string, Collection>,
+    inclusions = this.inclusions,
+  ): Promise<Relationship[]> {
+    this.ensureInputSchemasReady()
+
+    return resolveRelationships(this, this.#parentOptions, collections, inclusions)
   }
 
-  /** The model itself validates ordinary writes. Only custom input policies need a separate pass. */
-  inputOverride(action: 'create' | 'update') {
-    return this.#overrides[action]
+  /**
+   * Defer inspection until graph resolution so lazy schemas can refer to models declared later.
+   * Cache success so direct calls on an unregistered collection inspect its declarations only once.
+   */
+  ensureInputSchemasReady() {
+    if (this.#inputSchemasReady) return
+    checkSchemaDeclarations(this, this.#overrides.create, this.#overrides.update)
+    this.#inputSchemasReady = true
   }
 
-  /** Derive input validators from the shape so whole-record checks can wait for server-managed fields. */
+  /** Skip a second parse for derived inputs because the full model already checks every field. */
+  hasInputOverride(action: 'create' | 'update') {
+    return this.#overrides[action] !== undefined
+  }
+
+  /**
+   * Resolve the parent field before deriving the validators. A nested route supplies that ID even when the
+   * model omits it, and a request body must never be able to choose a different parent.
+   *
+   * Build the input schemas from individual fields so whole-record refinements wait for the server's IDs
+   * and timestamps.
+   */
   constructor(options: CollectionOptions<M>) {
-    if (!isName(options.name)) {
+    if (!apiIdentifierValidator.safeParse(options.name).success) {
       throw new TypeError('A collection name must contain only letters, digits, underscores and hyphens')
     }
     if (Object.hasOwn(options.schema.shape, 'tenantId')) throw new TypeError('A resource cannot declare tenantId')
+    if (options.schema.shape.enabled !== Resource.shape.enabled) {
+      throw new TypeError('A collection must inherit enabled from Resource')
+    }
     this.name = options.name
+    this.deletable = options.deletable === true
     const path = options.path ?? `/${this.name}`
 
-    if (typeof path !== 'string' || !/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)) {
+    if (!collectionPathValidator.safeParse(path).success) {
       throw new TypeError('A collection path must contain only literal URL segments')
     }
 
-    const { parent, references = {} } = options
+    const { parent, references = {}, controller } = options
 
     if (
       !references ||
@@ -132,10 +128,11 @@ export class Collection<M extends ResourceModel = ResourceModel> {
           ? `${name.length > 1 ? name.replace(/s$/, '') : name}Id`
           : options.parentIdField
 
+      // Reusing an ancestor's parameter name would give the controller only one ID for two links.
       if (
-        !isName(field) ||
+        !apiIdentifierValidator.safeParse(field).success ||
         field === 'tenantId' ||
-        Object.hasOwn(managedFields, field) ||
+        isReadOnly(this.schema.shape, field) ||
         Object.hasOwn(Object.prototype, field) ||
         this.parent.path.split('/').includes(`:${field}`)
       ) {
@@ -151,23 +148,23 @@ export class Collection<M extends ResourceModel = ResourceModel> {
     }
 
     const shape: z.ZodRawShape = this.schema.shape
-    const fields = z.strictObject(shape)
-    const managed: Record<string, true> = { ...managedFields }
+    const writable = z.strictObject(
+      Object.fromEntries(
+        Object.entries(shape).filter(([name]) => name !== this.parentIdField && !isReadOnly(shape, name)),
+      ),
+    )
+    const { createInput, updateInput, omit = [] } = controller ?? {}
 
-    if (this.parentIdField) managed[this.parentIdField] = true
-    const writable = fields.omit(managed)
-    const output =
-      options.outputValidator ?? (Object.hasOwn(shape, 'password') ? fields.omit({ password: true }) : fields)
+    this.#overrides = { create: createInput, update: updateInput }
+    this.createInputValidator = createInput ? strictInput(createInput) : writable
+    // Zod applies defaults even inside partial objects. Omitted PATCH fields must never re-enable a record.
+    this.updateInputValidator = updateInput
+      ? strictInput(updateInput)
+      : writable.partial().extend({ enabled: Resource.shape.enabled.unwrap().optional() })
 
-    this.#overrides = { create: options.createInputValidator, update: options.updateInputValidator }
-    this.createInputValidator = this.#overrides.create ?? writable
-    this.updateInputValidator = this.#overrides.update ?? writable.partial()
-
-    // A replaced output field can redact its stored value. Queries must not reveal it indirectly.
-    this.queryFields = new Set(Object.keys(output.shape).filter((key) => output.shape[key] === shape[key]))
-    this.outputValidator = outputFields(this.schema, output)
-
-    const ControllerClass = options.controller ?? Controller
+    // Limit every response, selector and query to the same model fields, including results from overrides.
+    this.visibleFields = new Set(Object.keys(shape).filter((field) => field !== 'password' && !omit.includes(field)))
+    const ControllerClass = controller ?? Controller
 
     this.controller = new ControllerClass(this)
   }
