@@ -4,6 +4,7 @@ import type { ApplicationDescription } from '../server.ts'
 import type { Entry } from './collection.ts'
 import type { Schema } from './schemas.ts'
 import { ErrorResponse, ResponseLinks, ResponseMeta } from '#web/response'
+import { describeOperation } from './action.ts'
 import { describePaths, describeRead } from './collection.ts'
 import { describeComponent } from './schemas.ts'
 
@@ -24,7 +25,15 @@ export function prepareOpenApi(description: ApplicationDescription, options: Omi
     meta: describeComponent('meta', z.toJSONSchema(ResponseMeta)),
   }
 
+  // Reserve declared operation IDs before deriving collection keys so both operations survive a name collision.
   const used = new Set<string>()
+
+  for (const { name } of description.actions) {
+    const prefix = name.match(/^(.+)_(list|create|read|update|delete)$/)?.[1]
+
+    if (prefix) used.add(prefix)
+  }
+
   const entries = new Map<string, Entry>()
   const collections = [...description.collections]
 
@@ -49,6 +58,10 @@ export function prepareOpenApi(description: ApplicationDescription, options: Omi
     const selectors = describeRead(entry, entries, schemas)
 
     Object.assign(paths, describePaths(entry.collection, entry.key, description, selectors))
+  }
+
+  for (const action of description.actions) {
+    paths[action.path] = { ...paths[action.path], [action.method.toLowerCase()]: describeOperation(action, schemas) }
   }
 
   const document = {

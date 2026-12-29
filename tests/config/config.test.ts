@@ -21,6 +21,17 @@ test('the deployment domain defaults locally and normalizes configured hostnames
   expect(new FineConfig({ FINE_DEPLOYMENT_DOMAIN: ' Example.COM ' }).deploymentDomain).toBe('example.com')
 })
 
+test.each([
+  ['FINE_OPENAPI_ENABLED', 'openApiEnabled'],
+  ['FINE_MCP_ENABLED', 'mcpEnabled'],
+] as const)('%s defaults on and accepts only explicit true or false settings', (variable, property) => {
+  expect(new FineConfig({})[property]).toBe(true)
+  expect(new FineConfig({ [variable]: 'false' })[property]).toBe(false)
+  expect(new FineConfig({ [variable]: 'true' })[property]).toBe(true)
+  expect(() => new FineConfig({ [variable]: 'TRUE' })).toThrow(variable)
+  expect(() => new FineConfig({ [variable]: '1' })).toThrow(variable)
+})
+
 test('Multi is an explicit deployment mode', () => {
   expect(new FineConfig({ FINE_DEPLOYMENT_MODE: ' MULTI ' }).deploymentMode).toBe('MULTI')
 })
@@ -97,9 +108,10 @@ test.each([
 test('explicit initialization shares one validated configuration across all public imports', () => {
   const script = [
     "import { config } from 'seemsfine/config'",
-    "import { config as serverConfig } from 'seemsfine'",
+    "import { config as serverConfig, FineServer } from 'seemsfine'",
     "import { config as settings, initializeConfig } from 'seemsfine/services'",
     "import assert from 'node:assert/strict'",
+    'new FineServer()',
     'assert.throws(() => config.deploymentMode, /initializeConfig/)',
     'initializeConfig()',
     'assert.equal(config, settings)',

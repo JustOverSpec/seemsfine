@@ -1,10 +1,13 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
+import { matchedRoutes } from 'hono/route'
 import { z } from 'zod'
 
 import type { CollectionDescription } from '#collections'
 import type { Datastore } from '#datastores'
 import type { RequestContext, ServerEnv } from '#middleware'
+import type { Action, ActionDescription, RegisteredAction } from './action.ts'
+import type { RegistrationOptions } from './mcp/tools.ts'
 import { Collection, describeCollection } from '#collections'
 import { Controller } from '#controllers'
 import { openDatastore } from '#datastores'
@@ -12,20 +15,26 @@ import { ConfigurationError } from '#errors'
 import { domain, httpLogging, requestContext } from '#middleware'
 import { TenantResource } from '#models'
 import { config, initializeConfig, initializeLogger, log, setActiveDatastore } from '#services'
+import { readActionInput } from '#web/action'
 import { handleError, handleNotFound, parseJson, serviceUnavailable } from '#web/error-handler'
 import { readListQuery, readSelection } from '#web/query-params'
 import { listResponse, resourceResponse, selectFields } from '#web/response'
+import { apiIdentifierValidator, collectionPathValidator, strictInput } from '../collections/validators.ts'
 import { DeploymentController } from '../controllers/deployment-controller.ts'
 import { isTenantDomain } from '../web/middleware/domain.ts'
+import { actionMethods, describeAction } from './action.ts'
 import { Inclusion } from './inclusion.ts'
+import { acceptDispatch, verifyDispatch } from './mcp/request.ts'
+import { prepareMcp } from './mcp/server.ts'
 import { prepareOpenApi } from './openapi/openapi.ts'
-import { checkReservedPaths, prepareCollectionPaths } from './startup/collections.ts'
+import { checkReservedPaths, checkRoute, prepareCollectionPaths } from './startup/collections.ts'
 import { installConstraints } from './startup/constraints.ts'
 import { resolveGraph } from './startup/relationships.ts'
 
 export type ApplicationDescription = {
   deploymentMode: 'SOLO' | 'MULTI'
   deploymentDomain: string
+  actions: ActionDescription[]
   collections: CollectionDescription[]
   tenants?: CollectionDescription
 }
@@ -33,14 +42,13 @@ export type ApplicationDescription = {
 type ServerOptions = ConstructorParameters<typeof Hono>[0] & {
   /** Supply a caller-owned connection to keep it open across server shutdowns. */
   datastore?: Datastore
-  /** Set false to skip document generation and leave /openapi.json to the application. */
-  openApi?: boolean
 }
 
 type ServerServices = {
   datastore: Datastore
   relationships: Awaited<ReturnType<typeof resolveGraph>>
   description?: ApplicationDescription
+  mcp?: Awaited<ReturnType<typeof prepareMcp>>
   openApi?: ReturnType<typeof prepareOpenApi>
 }
 
@@ -54,8 +62,9 @@ const tenants = new Collection({
 export class FineServer extends Hono<ServerEnv> {
   static #active?: FineServer
   readonly #supplied?: Datastore
-  readonly #serveDocs: boolean
   readonly #inclusion = new Inclusion()
+  readonly #actions = new Map<string, RegisteredAction>()
+  readonly #registrations = new Map<string, RegistrationOptions>()
   readonly #collections = new Map<string, Collection>()
   #servicesReady?: ServerServices
   #opening?: Promise<ServerServices>
@@ -71,12 +80,11 @@ export class FineServer extends Hono<ServerEnv> {
    * Stop deployment requests here so they cannot reach application routes without a tenant.
    *
    * Hono runs handlers in registration order. Middleware added by the application runs too late to guard
-   * built-in documentation or management routes.
+   * built-in documentation, MCP or management routes. Tool calls re-enter the target route's middleware.
    */
-  constructor({ datastore, openApi = true, ...options }: ServerOptions = {}) {
+  constructor({ datastore, ...options }: ServerOptions = {}) {
     super(options)
     this.#supplied = datastore
-    this.#serveDocs = openApi
     this.onError(handleError)
     this.notFound(handleNotFound)
     this.use(async (c, next) => {
@@ -94,19 +102,18 @@ export class FineServer extends Hono<ServerEnv> {
     })
     this.use(requestContext())
     this.use(httpLogging)
-    if (this.#serveDocs) {
-      this.get('/openapi.json', (c, next) => {
-        const url = new URL(c.req.url)
+    this.get('/openapi.json', (c, next) => {
+      if (!config.openApiEnabled) return next()
+      const url = new URL(c.req.url)
 
-        if (config.deploymentMode === 'MULTI' && url.hostname !== `docs.${config.deploymentDomain}`) return next()
-        const document = this.#servicesReady?.openApi
+      if (config.deploymentMode === 'MULTI' && url.hostname !== `docs.${config.deploymentDomain}`) return next()
+      const document = this.#servicesReady?.openApi
 
-        if (!document) return serviceUnavailable(c)
-        c.header('Cache-Control', 'private, no-store')
+      if (!document) return serviceUnavailable(c)
+      c.header('Cache-Control', 'private, no-store')
 
-        return c.json(document(url.origin))
-      })
-    }
+      return c.json(document(url.origin))
+    })
     const resolveDomain = domain()
 
     this.use(async (c, next) => {
@@ -137,9 +144,24 @@ export class FineServer extends Hono<ServerEnv> {
       return c.notFound()
     })
     this.use(async (c, next) => {
+      verifyDispatch(c)
       if (config.deploymentMode === 'MULTI' && !c.var.tenant) return c.notFound()
 
       return next()
+    })
+    this.use('/mcp', (c, next) => {
+      const mcp = this.#servicesReady?.mcp
+
+      if (!mcp) return next()
+      // Copied routes cannot re-enter the mounting application's middleware.
+      const route = matchedRoutes(c)[c.req.routeIndex]
+
+      if (!route || !this.routes.includes(route)) throw new HTTPException(403)
+      const origin = c.req.header('Origin')
+
+      if (origin !== undefined && origin !== new URL(c.req.url).origin) throw new HTTPException(403)
+
+      return mcp(c)
     })
   }
 
@@ -147,7 +169,7 @@ export class FineServer extends Hono<ServerEnv> {
    * Register the routes now so they keep their position relative to application middleware.
    * Resolve links at startup or during offline inspection so targets can be registered later.
    */
-  register(collection: Collection): void {
+  register(collection: Collection, options: RegistrationOptions = {}): void {
     if (this.#opening || this.#closing) throw new Error('Register collections before calling app.open()')
     const { path, itemPath } = prepareCollectionPaths(collection, this.#collections, this.routes, tenants.name)
     const handlers = this.#collectionHandlers(collection)
@@ -158,6 +180,57 @@ export class FineServer extends Hono<ServerEnv> {
     this.patch(itemPath, (c) => handlers.update(c, c.req.param('id')))
     if (collection.deletable) this.delete(itemPath, (c) => handlers.delete(c, c.req.param('id')))
     this.#collections.set(collection.name, collection)
+    this.#registrations.set(collection.name, options)
+  }
+
+  /** Install the declared method immediately so application middleware retains its registration order. */
+  action<I extends z.core.$ZodShape, O extends z.ZodType>({
+    name,
+    method,
+    path,
+    input,
+    output,
+    mcp,
+    handler,
+  }: Action<I, O>): void {
+    if (this.#opening || this.#closing) throw new Error('Register actions before calling app.open()')
+    if (!actionMethods.includes(method)) throw new TypeError('Invalid action method')
+    if (!apiIdentifierValidator.safeParse(name).success) throw new TypeError('Invalid action name')
+    if (!collectionPathValidator.safeParse(path).success)
+      throw new TypeError('An action path must contain only literal URL segments')
+    if (!(input instanceof z.ZodObject)) throw new TypeError('Action input must be a Zod object')
+    if (!(output instanceof z.ZodType)) throw new TypeError('Action output must be a Zod schema')
+    if (this.#actions.has(name)) throw new TypeError(`Action ${name} is already registered`)
+    checkRoute(this.routes, method, path)
+    const schema = strictInput(input)
+
+    this.on(method, path, async (c) => {
+      acceptDispatch(c)
+      Controller.resolveTenantScope(c)
+      const body = await readActionInput(c, schema)
+      const data = await output.parseAsync(await handler(c, body))
+
+      // Even an optional schema must supply a value because JSON omits undefined properties.
+      if (data === undefined) throw new HTTPException(500)
+
+      return c.json(resourceResponse(data), 200)
+    })
+    this.#actions.set(name, { name, method, path, input: schema, output, mcp, routeIndex: this.routes.length - 1 })
+  }
+
+  /** Check routes added after each action too, before publishing a document or opening storage. */
+  #checkRegistrations() {
+    checkReservedPaths(this.#collections.values(), 'Collection')
+    checkReservedPaths(this.#actions.values(), 'Action')
+    if (config.mcpEnabled) {
+      for (const { path } of [...this.#collections.values(), ...this.#actions.values()]) {
+        if (path === '/mcp') throw new TypeError('The /mcp path is reserved')
+      }
+    }
+
+    for (const { method, path, routeIndex } of this.#actions.values()) {
+      checkRoute(this.routes.slice(routeIndex + 1), method, path)
+    }
   }
 
   /** Use the same validated graph for documentation and storage so aliases follow resolved relationships. */
@@ -169,6 +242,7 @@ export class FineServer extends Hono<ServerEnv> {
       deploymentMode: config.deploymentMode,
       deploymentDomain: config.deploymentDomain,
       ...(config.deploymentMode === 'MULTI' && { tenants: describeCollection(tenants) }),
+      actions: Array.from(this.#actions.values(), describeAction),
       collections: Array.from(this.#collections.values(), (collection) =>
         describeCollection(collection, relationships.get(collection.name), inclusions?.get(collection.name)),
       ),
@@ -177,7 +251,7 @@ export class FineServer extends Hono<ServerEnv> {
 
   /**
    * While running, reuse the graph from startup and copy the snapshot so a caller editing an example
-   * cannot change later descriptions. With the built-in document disabled, the first call pays the cost
+   * cannot change later descriptions. With both metadata consumers disabled, the first call pays the cost
    * of generating the schemas.
    *
    * Offline, registrations can still change between calls. Resolve the graph again with a separate map
@@ -193,7 +267,7 @@ export class FineServer extends Hono<ServerEnv> {
     }
 
     initializeConfig()
-    checkReservedPaths(this.#collections.values())
+    this.#checkRegistrations()
     const inclusions = new Map<string, Collection['inclusions']>()
     const relationships = await resolveGraph(this.#collections, inclusions)
 
@@ -214,6 +288,7 @@ export class FineServer extends Hono<ServerEnv> {
 
     /** Reject a changed tenant before an override can bypass the base controller's scope checks. */
     function verifyScope(c: RequestContext) {
+      acceptDispatch(c)
       if (collection !== tenants) Controller.resolveTenantScope(c)
     }
 
@@ -364,7 +439,7 @@ export class FineServer extends Hono<ServerEnv> {
     if (this.#closing) await this.#closing
 
     initializeConfig()
-    checkReservedPaths(this.#collections.values())
+    this.#checkRegistrations()
     await initializeLogger()
     const datastore = this.#supplied ?? (await openDatastore())
 
@@ -372,13 +447,17 @@ export class FineServer extends Hono<ServerEnv> {
       const relationships = await resolveGraph(this.#collections)
 
       await installConstraints(datastore, this.#collections.values(), tenants, relationships)
-      // Zod introspection runs dynamic defaults, so defer it when the built-in route is disabled.
-      const description = this.#serveDocs ? this.#describe(relationships) : undefined
-      const openApi = description && prepareOpenApi(description)
+      // Zod introspection runs dynamic defaults, so share one snapshot and defer it when neither feature needs it.
+      const description = config.openApiEnabled || config.mcpEnabled ? this.#describe(relationships) : undefined
+      const openApi = description && config.openApiEnabled ? prepareOpenApi(description) : undefined
+      const mcp =
+        description && config.mcpEnabled
+          ? await prepareMcp(this, description, this.#registrations, this.#actions)
+          : undefined
 
       if (!config.serverSilentStartup) console.error('🏢 datastore ready')
 
-      return { datastore, relationships, description, openApi }
+      return { datastore, relationships, description, openApi, mcp }
     } catch (error) {
       if (!this.#supplied) await datastore.close()
       throw error
