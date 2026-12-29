@@ -1,0 +1,123 @@
+body {
+  margin: 0;
+}
+
+.lv-theme {
+  min-height: 100dvh;
+  --scalar-custom-header-height: 64px;
+}
+
+.browser-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--lv-space);
+  height: var(--scalar-custom-header-height);
+  padding: 0 var(--lv-space);
+  background: var(--lv-bg);
+  border-bottom: 1px solid var(--lv-line);
+}
+
+.browser-header span {
+  border-left: 1px solid var(--lv-line);
+  padding-left: var(--lv-space);
+  color: var(--lv-muted);
+}
+
+.browser-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* Scalar places its close button over the right edge of the toolbar. */
+body:has(dialog.scalar-client[open]) .browser-actions {
+  visibility: hidden;
+}
+
+.lv-theme .secondary {
+  background: var(--lv-surface);
+  color: var(--lv-text);
+  border-color: var(--lv-line);
+}
+
+.lv-theme .secondary:enabled:hover {
+  background: color-mix(in srgb, var(--lv-accent) 7%, var(--lv-surface));
+}
+
+.browser-settings {
+  max-width: min(28rem, 90vw);
+  color: inherit;
+  background: var(--lv-surface);
+  padding: var(--lv-space);
+  border: 1px solid var(--lv-line);
+  border-radius: var(--lv-radius);
+}
+
+.browser-settings::backdrop {
+  background: #0005;
+}
+
+.browser-settings p {
+  margin-block: calc(0.75 * var(--lv-space));
+}
+
+.browser-message > button {
+  margin-top: var(--lv-space);
+}
+
+.browser-settings button {
+  margin-right: 8px;
+}
+
+.browser-message {
+  max-width: 36rem;
+  margin: auto;
+  padding: 3rem var(--lv-space);
+}
+
+@media (max-width: 520px) {
+  .browser-header {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+
+  .browser-header img {
+    min-width: 0;
+  }
+
+  .browser-header span {
+    display: none;
+  }
+}
+
+/* Use Scalar's single theme switch for both the reference and the Studio toolbar. */
+body.dark-mode .lv-theme {
+  color-scheme: dark;
+}
+
+/* The request dialog portals outside Theme. Keep its fonts aligned with the reference. */
+.scalar-app {
+  --scalar-font: var(--lv-font, Geist, sans-serif);
+  --scalar-font-code: "Geist Mono", monospace;
+}
+
+.lv-theme .scalar-app {
+  --scalar-background-1: var(--lv-bg);
+  --scalar-color-1: var(--lv-text);
+  --scalar-color-2: var(--lv-muted);
+  --scalar-color-accent: var(--lv-accent);
+  --scalar-background-accent: color-mix(in srgb, var(--lv-accent) 7%, transparent);
+  --scalar-border-color: var(--lv-line);
+  --scalar-button-1: var(--lv-accent);
+  --scalar-button-1-color: var(--lv-on-accent);
+  --scalar-radius: var(--lv-radius);
+}
+
+/* Scalar hardcodes a 90px inset on wide screens. Keep the first operation close to the introduction. */
+.lv-theme .scalar-api-reference .section {
+  padding-block: calc(2 * var(--lv-space));
+}
