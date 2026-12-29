@@ -22,7 +22,7 @@ Open the local URL printed by Vite, normally `http://localhost:5173/`. Choose **
 | `api.html?example=orders` | Explore the bundled Orders document in Scalar. |
 | `api.html` | Fetch your own adjacent `openapi.json` or choose **Open file**. |
 
-For a coding agent, start with [the package index](pages/packages.md) or [the tutorial](pages/start.md). Each `?page=slug` article corresponds to `pages/slug.md`. **Download Markdown** saves the same source from the rendered article. Follow query links in the running site and find diagram assets in [public/diagrams](public/diagrams/).
+Point coding agents to `llms.txt` at the guide root. The [index](public/llms.txt) links directly to the Markdown articles and the Orders OpenAPI document in both development and static builds. Each `?page=slug` article corresponds to `pages/slug.md`. **Download Markdown** saves the same source from the rendered article. Follow query links in the running site and find diagram assets in [public/diagrams](public/diagrams/).
 
 ## Build and serve the site
 
@@ -40,7 +40,7 @@ The browser fetches the adjacent document on each fresh load. **Open file** repl
 
 ## Edit and check the documentation
 
-Edit the Markdown in [pages](pages/). Give each article one title, a short lead and level-two section headings. Keep section names stable for incoming links. Use fenced code blocks with a language and optional filename, such as `ts order.ts`. Add new pages to `navigation` in [site.tsx](src/site.tsx).
+Edit the Markdown in [pages](pages/). Give each article one title, a short lead and level-two section headings. Keep section names stable for incoming links. Use fenced code blocks with a language and optional filename, such as `ts order.ts`. Add new pages to `navigation` in [site.tsx](src/site.tsx) and to [llms.txt](public/llms.txt).
 
 Vite runs under Bun so the build can render Markdown and prepare syntax tokens with Studio’s Shiki helper. The versioned Studio package in `vendor/` supplies components, styles and fonts. The Blueprint artwork and theme live in `src/`.
 

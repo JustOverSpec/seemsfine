@@ -1,0 +1,50 @@
+# SeemsFine
+
+> SeemsFine is a Bun framework for building HTTP APIs with Hono, Zod and SQLite. Register a collection to get routes, validation and storage for a resource.
+
+Collection routes, tenant management and OpenAPI documents are public by default. Keep examples on loopback and enforce access before deployment.
+
+In the Markdown articles, resolve relative links against the directory containing this index. For a link such as `?page=models`, read `pages/models.md` directly.
+
+## Get started
+
+- [Install SeemsFine and run Hello World](pages/start.md)
+- [Build the Orders API](pages/orders.md)
+- [Test the API in process](pages/testing.md)
+- [Keep orders across restarts](pages/persistence.md)
+- [Look up public package exports and the documented revision](pages/packages.md)
+- [Glossary](pages/glossary.md)
+
+## Define and store records
+
+- [Zod models and uniqueness constraints](pages/models.md)
+- [Collection paths, relationships and deletion policies](pages/collections.md)
+- [Link orders to shops and artists](pages/relationships.md)
+- [Add a business rule and hide private fields](pages/business-rules.md)
+- [Controller overrides and direct calls](pages/controllers.md)
+- [Datastores and SQLite](pages/datastores.md)
+
+## Use the HTTP API
+
+- [Collection operations, request bodies and responses](pages/http.md)
+- [Filters, sorting, pagination, field selection and related records](pages/queries.md)
+- [Errors and JSON validation](pages/errors.md)
+- [Describe an application and generate OpenAPI](pages/openapi.md)
+- [Orders OpenAPI 3.1 document](orders.openapi.json)
+- [Try the API in Scalar](pages/api-browser.md)
+
+## Configure and troubleshoot the server
+
+- [FineServer and shared services](pages/server.md)
+- [Environment variables and defaults](pages/configuration.md)
+- [Request context and middleware](pages/middleware.md)
+- [How a request reaches SQLite](pages/lifecycle.md)
+- [Logging and request IDs](pages/logging.md)
+- [Troubleshoot a request](pages/troubleshooting.md)
+
+## Manage tenants and deploy
+
+- [Run two tenants locally](pages/multi.md)
+- [Tenant hosts and management routes](pages/tenants.md)
+- [What tenant isolation protects](pages/isolation.md)
+- [Access controls and upgrade checks before deployment](pages/deployment.md)

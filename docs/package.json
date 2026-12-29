@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun --bun vite build --base ./ --logLevel error",
+    "build": "bun --bun vite build --base ./ --logLevel error && mkdir -p dist/pages && cp pages/*.md dist/pages/",
     "dev": "bun --bun vite",
     "check": "tsc --noEmit && biome check . && bun run test",
     "test": "bun run build && bun tests/browser.ts"
