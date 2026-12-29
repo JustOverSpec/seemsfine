@@ -81,6 +81,15 @@ Your agent should spend its context window understanding your application.
 
 SeemsFine already gives every request an ID.
 
+Give your agent the skill that fits the job.
+
+- [SeemsFine](skills/seemsfine/SKILL.md) — Start an app and choose between collections and actions.
+- [Collections](skills/seemsfine-collections/SKILL.md) — Model records, relationships, constraints and private fields.
+- [Tenancy](skills/seemsfine-tenancy/SKILL.md) — Choose Solo or Multi and keep each tenant's data separate.
+- [Testing](skills/seemsfine-testing/SKILL.md) — Exercise the HTTP API with Bun and `app.request()`.
+
+Ask your agent to read the relevant `SKILL.md` directly or copy its directory into the project skills folder your coding tool uses. Neither approach requires a global install.
+
 ## A perfectly reasonable way to build an app
 
 Imagine starting with this.
@@ -90,6 +99,29 @@ Imagine starting with this.
 > Salons should be able to manage their staff, services, availability and bookings. Customers should be able to book appointments online.
 
 That's a much more interesting prompt than the forty-seven paragraphs of infrastructure decisions that usually follow it.
+
+The [salon app](examples/salon/app.ts) brings stylists, services and bookings together. The smaller [single-chair example](examples/09-actions.ts) focuses on one availability action.
+
+The salon app binds to loopback and uses one-hour slots starting on the hour in UTC. From the repository root, start it in Solo mode with MCP off and a fresh in-memory SQLite database.
+
+```sh
+FINE_DEPLOYMENT_MODE=SOLO FINE_MCP_ENABLED=false FINE_SQLITE_PATH=:memory: bun examples/salon/app.ts
+```
+
+Try your first booking at `http://127.0.0.1:3000`. Send JSON bodies with `Content-Type: application/json`. Replace the placeholders below with the `data.id` from each successful POST.
+
+| Step | Request |
+| --- | --- |
+| Create a stylist and a service | POST `{"name":"Sam"}` to `/stylists` and `{"name":"Cut"}` to `/services`. |
+| Check a slot | `GET /availability?stylistId={stylistId}&startsAt=2030-01-07T10:00:00Z` should return `{"data":{"available":true}}`. |
+| Book it | `POST /bookings` with `{"stylistId":"{stylistId}","serviceId":"{serviceId}","startsAt":"2030-01-07T10:00:00Z"}`. Repeat while booked to see `409`. |
+| Free the slot | `PATCH /bookings/{id}` with `{"status":"cancelled"}`. Check availability again, then repeat the booking POST to verify the slot is free. |
+
+Run the [salon tests](tests/examples/salon.test.ts) independently. They make in-process requests, so the server can be stopped.
+
+```sh
+bun test tests/examples/salon.test.ts
+```
 
 ## One booking. One HTTP API.
 
