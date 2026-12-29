@@ -1,28 +1,47 @@
-# SeemsFine API browser
+# SeemsFine developer documentation
 
-Serve the built SPA and your OpenAPI 3.1 document from the same directory. The browser fetches `./openapi.json` on every page load. **Open file** replaces it with a local JSON file for the current visit.
+Run the guide, explore the Orders API or open your own OpenAPI 3.1 document in Scalar. The site builds from this directory alone with Bun 1.4.3. It needs neither a running API nor a Studio checkout.
 
-## Run locally
+## Read the guide
 
-From the repository root, install the framework dependencies to generate the [Orders example](../examples/08-openapi.ts). Skip generation if you already have a `docs/openapi.json`.
+From `docs/`, run the following commands.
 
 ```sh
-bun install --frozen-lockfile
-bun examples/08-openapi.ts > docs/openapi.json
-cd docs
 bun install --frozen-lockfile
 bun run dev
 ```
 
-Open the local URL printed by Vite. Search for `/orders` and select **Test Request**. The example describes an API and needs a running server to answer requests.
+Open the local URL printed by Vite, normally `http://localhost:5173/`. Choose **Get started** to build the Orders API. Add any of these paths to the site URL to open a specific view.
 
-**Send makes a real HTTP request.** Check the target before sending credentials or changing records. Set **Base URL** to the API address for a relative server such as `/`. Absolute servers, including Multi tenant and deployment hosts, keep their own addresses. Cross-origin servers must allow the browser’s origin through CORS. Requests go directly to the server.
+| Path | What you can do |
+| --- | --- |
+| `?page=start` | Install SeemsFine and run the first application. |
+| `?page=packages` | Look up the documented revision and every public package export. |
+| `?page=api` | Compare Orders requests and responses, then download the OpenAPI document. |
+| `?page=api-browser` | Run Orders and the browser together and verify real requests. |
+| `api.html?example=orders` | Explore the bundled Orders document in Scalar. |
+| `api.html` | Fetch your own adjacent `openapi.json` or choose **Open file**. |
 
-## Build and check
+For a coding agent, start with [the package index](pages/packages.md) or [the tutorial](pages/start.md). Each `?page=slug` article corresponds to `pages/slug.md`. **Download Markdown** saves the same source from the rendered article. Follow query links in the running site and find diagram assets in [public/diagrams](public/diagrams/).
 
-Run these commands from `docs/` with the dependencies installed.
+## Build and serve the site
 
-- `bun run build` writes the static app to `dist/`. Serve its contents over HTTP alongside your own `openapi.json`. The build leaves the development document out.
-- `bun run check` checks types, formatting, the production build and the browser flow against temporary loopback servers. Install Chromium with `bunx playwright install chromium` or set `CHROME_BIN` to a local Chrome executable.
+Run `bun run build` from `docs/`. Serve the contents of `dist/` over HTTP at the root or under a directory prefix. Use `bun --bun vite preview` to inspect the build locally.
 
-The browser bundles Scalar and the Studio theme locally. The versioned Studio package in `vendor/` comes from `npm pack` of `@sparks/studiov2`.
+**Protect the site and API before exposing them.** The guide adds no access checks. The browser can reveal the entire loaded specification. Review documents before making them available and restrict direct access to the API.
+
+### Keep using the standalone browser
+
+The browser moved from `index.html` to `api.html`. Update bookmarks and existing browser links. Keep `index.html` as the directory index so the Home and Browser guide links work. Keep the full build together and put your own `openapi.json` beside `api.html` after building. The build excludes the development copy at `docs/openapi.json`.
+
+The browser fetches the adjacent document on each fresh load. **Open file** replaces it for this visit. The Orders example uses a separate [bundled document](public/orders.openapi.json). To refresh it, run `bun examples/08-openapi.ts > docs/public/orders.openapi.json` from the repository root with framework dependencies installed, then format the file with the project’s Biome.
+
+**Send makes a real HTTP request.** Check the URL before sending credentials or changing records. **Base URL** sets the API address for relative servers such as `/`. Absolute servers, including Multi tenant and deployment hosts, keep their own addresses. Cross-origin servers must allow the browser’s origin through CORS. Requests go directly to the server.
+
+## Edit and check the documentation
+
+Edit the Markdown in [pages](pages/). Give each article one title, a short lead and level-two section headings. Keep section names stable for incoming links. Use fenced code blocks with a language and optional filename, such as `ts order.ts`. Add new pages to `navigation` in [site.tsx](src/site.tsx).
+
+Vite runs under Bun so the build can render Markdown and prepare syntax tokens with Studio’s Shiki helper. The versioned Studio package in `vendor/` supplies components, styles and fonts. The Blueprint artwork and theme live in `src/`.
+
+Run `bun run check` from `docs/` to check types, formatting, the production build, rendered links, navigation, downloads and real Scalar requests against temporary loopback servers. Install Chromium with `bunx playwright install chromium` or set `CHROME_BIN` to a local Chrome executable.

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 
 import { chromium } from 'playwright'
 
+import { checkGuide } from './guide.ts'
+
 const spec = {
   openapi: '3.1.0',
   info: { title: 'Orders', version: '1' },
@@ -32,6 +34,9 @@ const server = Bun.serve({
     '/tenant': identifyHost,
     '/test/orders': () => Response.json({ message: 'From test store' }),
     '/reference/': () => new Response(Bun.file('dist/index.html')),
+    '/reference/api.html': () => new Response(Bun.file('dist/api.html')),
+    '/reference/diagrams/:asset': (request) => new Response(Bun.file(`dist/diagrams/${request.params.asset}`)),
+    '/reference/orders.openapi.json': () => new Response(Bun.file('dist/orders.openapi.json')),
     '/reference/assets/:asset': (request) => new Response(Bun.file(`dist/assets/${request.params.asset}`)),
   },
 })
@@ -67,7 +72,8 @@ try {
 
     page.setDefaultTimeout(10000)
     page.on('pageerror', (error) => errors.push(error))
-    await page.goto(new URL('/reference/', server.url).href)
+    await checkGuide(page, server.url)
+    await page.goto(new URL('/reference/api.html', server.url).href)
     await page.getByRole('heading', { name: 'Orders', exact: true }).first().waitFor()
     assert.ok(await page.getByText('List orders', { exact: true }).count())
     console.log('PASS — Load the neighboring OpenAPI document from a subdirectory')

@@ -8,11 +8,25 @@
 
 An agent-first framework for building web applications.
 
-[Hello World](examples/01-hello-world.ts) · [All examples](examples/) · [Contributing](CONTRIBUTING.md)
+[Developer guide](docs/README.md) · [Hello World](examples/01-hello-world.ts) · [All examples](examples/) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 ---
+
+## Run the developer guide
+
+Build and test an Orders API, look up the public package exports or open an OpenAPI 3.1 document in Scalar. From this checkout, run the following commands with Bun.
+
+```sh
+cd docs
+bun install --frozen-lockfile
+bun run dev
+```
+
+Open the local URL Vite prints and choose **Get started** (`?page=start`). See the [documentation instructions](docs/README.md) for static builds and the standalone API browser.
+
+**Keep examples on loopback.** Collection routes, tenant management and the API document are public by default. [Protect each host before deployment](#before-you-deploy-or-upgrade).
 
 ## You have an idea.
 

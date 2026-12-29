@@ -1,0 +1,455 @@
+.sf-example,
+.sf-docs {
+  padding: clamp(24px, 4cqw, 56px) var(--sf-gutter);
+  --lv-code-keyword: var(--lv-accent);
+}
+
+.sf-example {
+  border-top: 1px solid var(--lv-line);
+  padding-block: clamp(40px, 6cqw, 84px);
+}
+
+.sf-example h2 {
+  font: 700 clamp(28px, 4.3cqw, 60px) / 1.06 var(--lv-heading-font);
+  letter-spacing: -0.05em;
+}
+
+.sf-example > p {
+  max-width: 62ch;
+  color: var(--lv-muted);
+  margin-top: 16px;
+  font-size: clamp(16px, 1.7cqw, 21px);
+}
+
+.sf-example-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: clamp(24px, 4cqw, 64px);
+  align-items: start;
+  margin-block: 32px;
+}
+
+.sf-routes h3 {
+  font-size: 18px;
+  letter-spacing: -0.025em;
+  padding-bottom: 14px;
+}
+
+.sf-routes details {
+  border-block-start: 1px solid var(--lv-line);
+}
+
+.sf-routes summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 5ch 1fr auto 1em;
+  gap: 12px;
+  padding-block: 15px;
+  font: 500 14px / 1.5 var(--mono);
+  cursor: pointer;
+}
+
+.sf-routes summary::after {
+  content: "+";
+  text-align: center;
+}
+
+.sf-routes details[open] summary::after {
+  content: "−";
+}
+
+.sf-routes summary span {
+  font: 14px / 1.5 var(--lv-font);
+}
+
+.sf-routes p {
+  color: var(--lv-muted);
+  margin-bottom: 14px;
+}
+
+.sf-routes > p {
+  padding-top: 16px;
+  border-top: 1px solid var(--lv-line);
+}
+
+.sf-example-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sf-example .sf-development {
+  font-size: 14px;
+}
+
+.sf-example-links a {
+  color: var(--lv-accent);
+}
+
+.sf-routes a,
+.sf-prose a,
+.sf-contract p a {
+  color: var(--lv-accent);
+  text-underline-offset: 3px;
+}
+
+.sf-endpoint .sf-try {
+  background: var(--lv-accent);
+  color: var(--lv-on-accent);
+  padding: 8px 14px;
+  border-radius: var(--lv-control-radius);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.sf-endpoint .sf-try:hover {
+  background: var(--brand-hover);
+}
+
+.sf-prose {
+  overflow-wrap: anywhere;
+}
+
+.sf-prose > * + * {
+  margin-block-start: 16px;
+}
+
+.sf-prose :is(p, ul, ol) {
+  max-width: 68ch;
+}
+
+.sf-prose :is(ul, ol),
+.sf-contract ul {
+  list-style: revert;
+  padding-inline-start: 1.5em;
+}
+
+.sf-prose :where(li) + li {
+  margin-block-start: 6px;
+}
+
+.sf-prose h3 {
+  margin-block-start: 28px;
+  font: 600 18px / 1.4 var(--lv-heading-font);
+  letter-spacing: -0.02em;
+}
+
+.sf-prose h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sf-prose h3 a:where(:hover) {
+  text-decoration: underline;
+}
+
+.sf-prose img {
+  display: block;
+  width: 100%;
+  max-width: 500px;
+  height: auto;
+  margin: 20px auto;
+}
+
+.sf-prose blockquote {
+  margin-inline: 0;
+  border-left: 3px solid var(--lv-accent);
+  padding: 12px 16px;
+  background: var(--surface-2);
+  border-radius: 0 var(--lv-radius) var(--lv-radius) 0;
+}
+
+.sf-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font: 14px / 1.6 var(--lv-font);
+}
+
+.sf-prose :is(th, td) {
+  vertical-align: top;
+  white-space: normal;
+  text-align: left;
+  border-bottom: 1px solid var(--lv-line);
+  padding: 10px 12px 10px 0;
+}
+
+.sf-prose th {
+  color: var(--lv-text);
+  font-weight: 600;
+}
+
+.sf-prose th:last-child {
+  width: 43%;
+}
+
+.sf-prose th:first-child:nth-last-child(3) {
+  width: 35%;
+}
+
+.sf-prose :is(th, td) code {
+  font-size: 13px;
+}
+
+@container lv-docs (width < 600px) {
+  .sf-prose :is(table, tbody, tr, td) {
+    display: block;
+  }
+
+  .sf-prose thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .sf-prose tr {
+    padding: 10px 0;
+    border-top: 1px solid var(--lv-line);
+  }
+
+  .sf-prose td {
+    padding: 6px 0;
+    border: none;
+  }
+
+  .sf-prose td::before {
+    content: attr(data-heading);
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--lv-muted);
+  }
+}
+
+.sf-contract h2 {
+  font: 700 25px / 1.25 var(--lv-heading-font);
+  letter-spacing: -0.035em;
+}
+
+.sf-contract h2 a {
+  text-decoration: none;
+}
+
+.sf-contract h2 a:hover {
+  text-decoration: underline;
+}
+
+.sf-contract summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sf-routes summary b,
+.sf-routes summary:hover,
+.sf-docs :is(.lv-docs-bar, .lv-docs-lead, .lv-docs-section p, .sf-contract p) a,
+.sf-docs .lv-docs-pager-link {
+  color: var(--lv-accent);
+}
+
+.sf-docs :is(.lv-docs-group, .lv-docs-toc) a:is([aria-current], :hover, :focus-visible) {
+  color: var(--lv-accent);
+  background: transparent;
+  box-shadow: none;
+}
+
+.sf-docs .lv-docs-nav input::placeholder {
+  color: var(--lv-muted);
+  opacity: 1;
+}
+
+.sf-docs .lv-docs-section > h2 {
+  font-size: 22px;
+}
+
+.sf-routes summary code,
+.sf-docs .lv-docs-body code,
+.sf-docs .lv-docs-lead code {
+  font-family: var(--mono);
+}
+
+.sf-docs :is(p, .lv-docs-lead) code {
+  font-size: 0.9em;
+}
+
+.sf-api {
+  padding: 24px min(3cqw, 44px) 48px;
+}
+
+.sf-api .lv-docs {
+  max-width: none;
+  --docs-gap: clamp(20px, 2.5cqw, 40px);
+}
+
+.sf-api .lv-docs-columns {
+  grid-template-columns: clamp(185px, 18%, 220px) minmax(0, 1fr);
+}
+
+.sf-api .lv-docs-columns > article {
+  max-width: none;
+}
+
+.sf-api .lv-docs-lead {
+  font-size: 16px;
+  max-width: 80ch;
+}
+
+.sf-api .lv-docs-group a[href$="-order"],
+.sf-api .lv-docs-group a[href="#list-orders"] {
+  font: 500 13px / 1.75 var(--mono);
+  padding-inline: 8px;
+}
+
+.sf-api .lv-docs:not(:has(:target)) a[href="#create-order"][data-search],
+.sf-api .lv-docs:has(#create-order:target) a[href="#create-order"][data-search],
+.sf-api .lv-docs:has(#list-orders:target) a[href="#list-orders"][data-search],
+.sf-api .lv-docs:has(#read-order:target) a[href="#read-order"][data-search],
+.sf-api .lv-docs:has(#update-order:target) a[href="#update-order"][data-search],
+.sf-api .lv-docs:has(#order-model:target) a[href="#order-model"][data-search],
+.sf-api .lv-docs:has(#order-errors:target) a[href="#order-errors"][data-search] {
+  color: var(--lv-accent);
+}
+
+.sf-api .lv-docs-body > section {
+  border-top: 1px solid var(--lv-line);
+  padding-block: 30px;
+  margin: 0;
+}
+
+.sf-operation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(330px, 1.1fr);
+  align-items: start;
+  gap: var(--docs-gap);
+}
+
+.sf-contract {
+  max-width: 74ch;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.sf-contract > * + * {
+  margin-top: 16px;
+}
+
+.sf-contract li {
+  padding-block: 7px;
+}
+
+.sf-requests {
+  display: grid;
+  gap: 14px;
+}
+
+.sf-endpoint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sf-endpoint .lv-docs-endpoint {
+  border: 0;
+  background: none;
+}
+
+.sf-endpoint .lv-docs-endpoint code {
+  padding: 0;
+}
+
+.sf-api .lv-docs-code pre {
+  max-height: 23rem;
+}
+
+.sf-api .lv-docs-code .tabs button {
+  padding-inline: 10px;
+}
+
+.sf :is(.sf-docs, .sf-example) .code .l {
+  min-height: 1lh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: 3.5em;
+  padding-right: 10px;
+  position: relative;
+}
+
+.sf :is(.sf-docs, .sf-example) .code .l::before {
+  position: absolute;
+  left: 0;
+  width: 2.4em;
+}
+
+@container lv-docs (width < 930px) {
+  .sf-operation {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .sf-operation > .sf-contract,
+  .sf-operation > .sf-requests {
+    display: contents;
+  }
+
+  .sf-operation h2 {
+    order: -2;
+  }
+
+  .sf-endpoint {
+    order: -1;
+  }
+
+  .sf-operation .sf-contract > * {
+    margin: 0;
+  }
+}
+
+@container lv-docs (width < 760px) {
+  .sf-api .lv-docs-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container sf (width < 880px) {
+  .sf-example-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container sf (width < 460px) {
+  .sf-api {
+    padding-inline: var(--sf-gutter);
+  }
+
+  .sf-routes summary {
+    grid-template-columns: 5ch 1fr 1em;
+    gap: 2px 12px;
+  }
+
+  .sf-routes summary span {
+    grid-column: 2;
+    grid-row: 2;
+    color: var(--lv-muted);
+  }
+
+  .sf-routes summary::after {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+
+  .sf-docs .lv-docs-parameters th {
+    width: 38%;
+  }
+}
+
+.sf-home .sf-code-link {
+  color: var(--lv-accent);
+  margin-left: 20px;
+  font-size: 15px;
+  font-weight: 600;
+}

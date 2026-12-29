@@ -1,7 +1,3 @@
-body {
-  margin: 0;
-}
-
 .lv-theme {
   min-height: 100dvh;
   --scalar-custom-header-height: 64px;
@@ -20,10 +16,22 @@ body {
   border-bottom: 1px solid var(--lv-line);
 }
 
-.browser-header span {
-  border-left: 1px solid var(--lv-line);
-  padding-left: var(--lv-space);
-  color: var(--lv-muted);
+.browser-header .sf-logo {
+  margin: 0;
+}
+
+.browser-header :is(.browser-guide, .browser-local) {
+  color: var(--lv-accent);
+}
+
+.browser-header .sf-logo svg {
+  width: 132px;
+}
+
+@media (max-width: 690px) {
+  .browser-header .browser-local {
+    display: none;
+  }
 }
 
 .browser-actions {
@@ -85,11 +93,11 @@ body:has(dialog.scalar-client[open]) .browser-actions {
     gap: 8px;
   }
 
-  .browser-header img {
+  .browser-header .sf-logo {
     min-width: 0;
   }
 
-  .browser-header span {
+  .browser-header .browser-guide {
     display: none;
   }
 }

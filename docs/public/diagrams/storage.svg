@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 218" role="img" aria-labelledby="title">
+  <title id="title">An in-memory connection and a persistent SQLite file</title>
+  <style>
+    :root { color-scheme: light dark; color: #0123fe; --ink: #0a0c10; --paper: white; --on: white }
+    @media (prefers-color-scheme: dark) {
+      :root { color: #568bff; --ink: #f7f8fb; --paper: #0d1119; --on: #07112b }
+    }
+    text { font: 16px "Helvetica Neue", Arial, sans-serif; text-anchor: middle; fill: var(--ink) }
+    .bold { font-weight: 700 }
+    .key { font-weight: 700; fill: var(--on) }
+    rect, path { stroke: currentColor; stroke-width: 1.3; fill: none; stroke-linejoin: round }
+    rect { fill: var(--paper); rx: 7px }
+    .solid { fill: currentColor }
+  </style>
+  <defs>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="0.9" fill="currentColor" opacity=".18"/>
+    </pattern>
+  </defs>
+  <rect width="380" height="218" style="stroke:none;fill:url(#dots)"/>
+  <path d="M2 8h12M8 2v12M366 8h12M372 2v12M2 210h12M8 204v12M366 210h12M372 204v12"/>
+  <rect class="solid" x="89" y="10" width="202" height="42"/>
+  <text class="key" x="190" y="36">SQLite connection</text>
+  <path d="M190 52v18H99v19m-5-6 5 6 5-6M190 70h91v19m-5-6 5 6 5-6"/>
+  <rect x="18" y="90" width="162" height="43"/>
+  <rect x="200" y="90" width="162" height="43"/>
+  <text class="bold" x="99" y="117">:memory:</text>
+  <text class="bold" x="281" y="117">shop.sqlite</text>
+  <path d="M99 133v24m-5-6 5 6 5-6M281 133v24m-5-6 5 6 5-6"/>
+  <text x="99" y="179">Data lost when</text>
+  <text x="99" y="199">connection closes</text>
+  <text x="281" y="179">Reopen the file</text>
+  <text x="281" y="199">to read it again</text>
+</svg>

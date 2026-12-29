@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 312" role="img" aria-labelledby="title">
+  <title id="title">Opening the server before publishing its connection</title>
+  <style>
+    :root { color-scheme: light dark; color: #0123fe; --ink: #0a0c10; --paper: white; --on: white }
+    @media (prefers-color-scheme: dark) {
+      :root { color: #568bff; --ink: #f7f8fb; --paper: #0d1119; --on: #07112b }
+    }
+    text { font: 16px "Helvetica Neue", Arial, sans-serif; text-anchor: middle; fill: var(--ink) }
+    .bold { font-weight: 700 }
+    .key { font-weight: 700; fill: var(--on) }
+    rect, path { stroke: currentColor; stroke-width: 1.3; fill: none; stroke-linejoin: round }
+    rect { fill: var(--paper); rx: 7px }
+    .solid { fill: currentColor }
+  </style>
+  <defs>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="0.9" fill="currentColor" opacity=".18"/>
+    </pattern>
+  </defs>
+  <rect width="380" height="312" style="stroke:none;fill:url(#dots)"/>
+  <path d="M2 8h12M8 2v12M366 8h12M372 2v12M2 304h12M8 298v12M366 304h12M372 298v12"/>
+  <path d="M190 46v23m-5-6 5 6 5-6M190 114v23m-5-6 5 6 5-6M190 181v23m-5-6 5 6 5-6M190 246v23m-5-6 5 6 5-6"/>
+  <rect x="120" y="8" width="140" height="38"/>
+  <text class="bold" x="190" y="33">app.open()</text>
+  <rect x="32" y="70" width="316" height="44"/>
+  <text x="190" y="97">Settings → logger → datastore</text>
+  <rect x="32" y="138" width="316" height="43"/>
+  <text x="190" y="165">Validate links and install constraints</text>
+  <rect x="32" y="205" width="316" height="41"/>
+  <text x="190" y="231">Build OpenAPI if enabled</text>
+  <rect class="solid" x="65" y="270" width="250" height="36"/>
+  <text class="key" x="190" y="294">Publish connection · Ready</text>
+</svg>

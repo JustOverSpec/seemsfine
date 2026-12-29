@@ -1,10 +1,10 @@
 {
-  "name": "seemsfine-api-browser",
+  "name": "seemsfine-docs",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --base ./ --logLevel error",
-    "dev": "vite",
+    "build": "bun --bun vite build --base ./ --logLevel error",
+    "dev": "bun --bun vite",
     "check": "tsc --noEmit && biome check . && bun run test",
     "test": "bun run build && bun tests/browser.ts"
   },
@@ -21,6 +21,7 @@
     "@types/react": "19",
     "@types/react-dom": "19",
     "playwright": "1.63.0",
+    "shiki": "4.8.3",
     "typescript": "7.0.2",
     "vite": "8.4.4"
   }
