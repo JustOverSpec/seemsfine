@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
 import { Collection, ConnectionError, FineServer } from 'seemsfine'
@@ -18,7 +19,7 @@ test('Solo publishes every registered collection by default', async () => {
     const get = await app.request('/openapi.json')
 
     expect(get.status).toBe(200)
-    expect(get.headers.get('cache-control')).toBe('private, no-store')
+    expect(get.headers.get('cache-control')).toBe('private, no-cache')
     const document = await get.json()
 
     expect(document).toHaveProperty('paths./orders')
@@ -47,25 +48,70 @@ test('Solo serves prepared GET and HEAD documents before application middleware'
     const get = await app.request(url)
 
     expect(get.status).toBe(200)
-    expect(get.headers.get('cache-control')).toBe('private, no-store')
+    expect(get.headers.get('cache-control')).toBe('private, no-cache')
     expect(get.headers.get('content-type')).toContain('application/json')
-    expect(await get.json()).toMatchObject({
+    const bytes = await get.bytes()
+    const tag = `"${createHash('sha256').update(bytes).digest('hex')}"`
+
+    expect(get.headers.get('etag')).toBe(tag)
+    expect(JSON.parse(new TextDecoder().decode(bytes))).toMatchObject({
       openapi: expect.stringMatching(/^3\.1\./),
       paths: { '/orders': { servers: [{ url: 'http://salon.localhost:4200' }] } },
     })
     const other = await app.request('https://other.example/openapi.json')
     const document = await other.json()
 
+    expect(other.headers.get('etag')).not.toBe(tag)
+
     expect(document).toMatchObject({ paths: { '/orders': { servers: [{ url: 'https://other.example' }] } } })
     expect(document).not.toHaveProperty('components.schemas.links.description', 'Changed after opening')
     const head = await app.request(url, { method: 'HEAD' })
 
     expect(head.status).toBe(200)
-    expect(head.headers.get('cache-control')).toBe('private, no-store')
+    expect(head.headers.get('etag')).toBe(tag)
+    expect(head.headers.get('cache-control')).toBe('private, no-cache')
     expect(await head.text()).toBe('')
     expect(await (await app.request(url, { method: 'POST' })).text()).toBe('Application route')
+
+    await app.close()
+    await app.open()
+    const reopened = await app.request(url)
+
+    expect(await reopened.json()).toHaveProperty('components.schemas.links.description', 'Changed after opening')
+    expect(reopened.headers.get('etag')).not.toBe(tag)
   } finally {
     z.globalRegistry.remove(ResponseLinks)
+    await app.close()
+  }
+})
+
+test('OpenAPI revalidation returns an empty 304 only for matching validators', async () => {
+  const app = new FineServer()
+  const url = '/openapi.json'
+
+  await app.open()
+  try {
+    const get = await app.request(url)
+    const body = await get.text()
+    const tag = get.headers.get('etag') ?? ''
+
+    for (const method of ['GET', 'HEAD']) {
+      for (const validator of [tag, `W/${tag}`, `"old", W/${tag}, "other"`, '*']) {
+        const result = await app.request(url, { method, headers: { 'If-None-Match': validator } })
+
+        expect(result.status).toBe(304)
+        expect(result.headers.get('etag')).toBe(tag)
+        expect(result.headers.get('cache-control')).toBe('private, no-cache')
+        expect(await result.text()).toBe('')
+      }
+      const stale = await app.request(url, { method, headers: { 'If-None-Match': '"old"' } })
+
+      expect(stale.status).toBe(200)
+      expect(stale.headers.get('etag')).toBe(tag)
+      expect(stale.headers.get('cache-control')).toBe('private, no-cache')
+      expect(await stale.text()).toBe(method === 'GET' ? body : '')
+    }
+  } finally {
     await app.close()
   }
 })
@@ -86,7 +132,9 @@ test('Multi reserves documentation for its docs host and leaves application and 
     for (const label of ['unknown', 'deployment']) {
       assert.equal((await app.request(docs.replace('docs.', label + '.'))).status, 404)
     }
-    assert.equal(await (await app.request(docs.replace('docs.', 'blue.'))).text(), 'Blue')
+    const custom = await app.request(docs.replace('docs.', 'blue.'), { headers: { 'If-None-Match': '*' } })
+    assert.equal(custom.headers.get('etag'), null)
+    assert.equal(await custom.text(), 'Blue')
     assert.equal((await app.request(docs, { method: 'POST' })).status, 404)
     assert.equal((await app.request(docs.replace('openapi.json', 'tenant'))).status, 404)
     const result = await app.request(docs)
@@ -117,7 +165,9 @@ test('disabling OpenAPI skips generation while MCP stays available', () => {
       },
     })
     await app.open()
-    assert.equal(await (await app.request('/openapi.json')).text(), 'My own document')
+    const custom = await app.request('/openapi.json', { headers: { 'If-None-Match': '*' } })
+    assert.equal(custom.headers.get('etag'), null)
+    assert.equal(await custom.text(), 'My own document')
     assert.equal((await app.request('/mcp', { headers: { Origin: 'null' } })).status, 403)
     await app.close()
     `,

@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { etag } from 'hono/etag'
 import { HTTPException } from 'hono/http-exception'
 import { matchedRoutes } from 'hono/route'
 import { z } from 'zod'
@@ -49,9 +50,13 @@ type ServerServices = {
   relationships: Awaited<ReturnType<typeof resolveGraph>>
   description?: ApplicationDescription
   mcp?: Awaited<ReturnType<typeof prepareMcp>>
-  openApi?: ReturnType<typeof prepareOpenApi>
+  openApi?: {
+    document: ReturnType<typeof prepareOpenApi>
+    cached?: { origin: string; body: string; tag: string }
+  }
 }
 
+const revalidateOpenApi = etag()
 const tenants = new Collection({
   name: 'tenants',
   deletable: true,
@@ -102,17 +107,29 @@ export class FineServer extends Hono<ServerEnv> {
     })
     this.use(requestContext())
     this.use(httpLogging)
-    this.get('/openapi.json', (c, next) => {
+    this.get('/openapi.json', async (c, next) => {
       if (!config.openApiEnabled) return next()
       const url = new URL(c.req.url)
 
       if (config.deploymentMode === 'MULTI' && url.hostname !== `docs.${config.deploymentDomain}`) return next()
-      const document = this.#servicesReady?.openApi
+      const openApi = this.#servicesReady?.openApi
 
-      if (!document) return serviceUnavailable(c)
-      c.header('Cache-Control', 'private, no-store')
+      if (!openApi) return serviceUnavailable(c)
+      // Keep only the last origin so arbitrary hosts cannot grow the cache.
+      if (openApi.cached?.origin !== url.origin) {
+        const body = JSON.stringify(openApi.document(url.origin))
 
-      return c.json(document(url.origin))
+        openApi.cached = { origin: url.origin, body, tag: `"${Bun.SHA256.hash(body, 'hex')}"` }
+      }
+      const { body, tag } = openApi.cached
+
+      return revalidateOpenApi(c, async () => {
+        c.res = c.body(body, 200, {
+          'Cache-Control': 'private, no-cache',
+          'Content-Type': 'application/json',
+          ETag: tag,
+        })
+      })
     })
     const resolveDomain = domain()
 
@@ -449,7 +466,7 @@ export class FineServer extends Hono<ServerEnv> {
       await installConstraints(datastore, this.#collections.values(), tenants, relationships)
       // Zod introspection runs dynamic defaults, so share one snapshot and defer it when neither feature needs it.
       const description = config.openApiEnabled || config.mcpEnabled ? this.#describe(relationships) : undefined
-      const openApi = description && config.openApiEnabled ? prepareOpenApi(description) : undefined
+      const openApi = description && config.openApiEnabled ? { document: prepareOpenApi(description) } : undefined
       const mcp =
         description && config.mcpEnabled
           ? await prepareMcp(this, description, this.#registrations, this.#actions)

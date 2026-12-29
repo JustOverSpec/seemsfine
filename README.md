@@ -377,6 +377,48 @@ Review schemas, descriptions, examples and default values before publishing. A w
 
 OpenAPI and MCP have independent deployment settings. `FINE_OPENAPI_ENABLED` defaults to `true`. Read `config.openApiEnabled` after initialization. Set `FINE_OPENAPI_ENABLED=false` to skip generating and serving the built-in document. You can still register your own handler at `/openapi.json`, use record and management routes and call `createOpenApi()` offline.
 
+### Call the salon API from the command line
+
+The optional Rust CLI reads the running server’s OpenAPI document and calls its HTTP routes. The standalone `seemsfine` binary needs only network access to the server. You can run it without Bun or an application checkout. It never falls back to MCP.
+
+From the repository root, build the binary with Cargo and start the [salon example](examples/09-actions.ts) with Bun.
+
+```sh
+cargo build --locked --release --manifest-path cli/Cargo.toml
+bun install --frozen-lockfile
+FINE_SERVER_LISTEN_IP=127.0.0.1 bun examples/09-actions.ts
+```
+
+In a second terminal at the repository root, put the binary on your path. Pass the exact Solo origin on every command.
+
+```sh
+export PATH="$PWD/cli/target/release:$PATH"
+origin=http://127.0.0.1:3000
+seemsfine connect "$origin"
+seemsfine inspect "$origin"
+seemsfine inspect "$origin" bookings_create
+seemsfine inspect "$origin" --json
+```
+
+`connect` reports whether it fetched the document or found it unchanged. `inspect` lists exact operation IDs, methods, path templates and hosts. Supply an ID to see parameters, request body and responses, or use `--json` for the full document.
+
+Check a slot, book it and check again. On a fresh server, `data.available` changes from `true` to `false`.
+
+```sh
+seemsfine call "$origin" find_availability --query startsAt=2030-01-07T10:00:00Z
+seemsfine call "$origin" bookings_create --body '{"startsAt":"2030-01-07T10:00:00Z"}'
+seemsfine call "$origin" find_availability --query startsAt=2030-01-07T10:00:00Z
+seemsfine call "$origin" bookings_list --query fields=startsAt --query 'page[size]=1'
+```
+
+To read the booking, replace `BOOKING_ID` with the returned `data.id` in `seemsfine call "$origin" bookings_read --path id=BOOKING_ID`. Repeat `--path` for each ID in a nested route. Pass literal query names and values for the CLI to encode and a single JSON object for `--body`.
+
+`call` writes successful JSON responses to stdout and leaves it empty for `204`. Failures exit nonzero with diagnostics, including HTTP status and API errors when available, on stderr.
+
+In [Multi](#one-server-two-deployment-modes), pass the documentation origin on every command, for example `https://docs.example.com`. For tenant operations, supply a single label with `--tenant blue` to call `blue.example.com`. For deployment operations, use `--deployment` to call `deployment.example.com`.
+
+Every command [revalidates the cached document](CODING_STANDARDS.md#application-metadata-and-openapi) for that origin. If discovery fails, the command stops. The CLI never uses stale metadata or replays a write.
+
 ## Startup and shared services
 
 Importing SeemsFine and constructing a server leave the environment untouched. Call `await app.open()` to validate configuration, initialize logging and prepare the datastore in that order.
