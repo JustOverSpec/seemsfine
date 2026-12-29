@@ -1,6 +1,6 @@
 ---
 name: seemsfine-collections
-description: Build SeemsFine CRUD routes from Zod models, register collections, scope children and references, enforce conditional uniqueness, or customize controllers and field visibility.
+description: Build SeemsFine CRUD routes from Zod models, register collections, select MCP operations, scope children and references, enforce conditional uniqueness, or customize controllers and field visibility.
 ---
 
 # Register a resource
@@ -27,6 +27,7 @@ const Copy = Resource.extend({
   barcode: z.string().min(1).meta({ constraints: { unique: true } }),
   slot: z.number().int(),
 }).meta({
+  description: 'Physical copies of books and their slots on a shelf.',
   constraints: {
     compoundUnique: [{ fields: ['shelfId', 'slot'], where: { enabled: true } }],
   },
@@ -57,6 +58,12 @@ SQLite checks uniqueness per owner. Include the parent key for a per-parent rule
 To release a unique value while keeping history in default lists, keep the record enabled and use a domain status in the constraint, such as `where: { status: 'active' }`. Setting `enabled: false` hides the record from default lists and frees a key only when its constraint explicitly excludes disabled records.
 
 All `where` conditions match exactly. Missing or null keys are exempt. For ASCII case-insensitive comparison use `unique: { caseSensitive: false }` to preserve stored spelling.
+
+## Choose MCP tools
+
+MCP uses the model's `description` for each tool. By default, a collection offers `list`, `get`, `create` and `update`, plus `delete` only with `deletable: true`.
+
+To offer only `copies_list` and `copies_get` for copies, replace `app.register(copies)` with `app.register(copies, { mcpOperations: ['list', 'get'] })`. To omit all copy tools, use `app.register(copies, { mcp: false })`. HTTP writes remain available. Tool results respect `omit`, so the barcode stays hidden. Enforce caller access separately.
 
 ## Keep writes and visibility separate
 

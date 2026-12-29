@@ -95,6 +95,8 @@ Require `deletable: true` for HTTP and direct controller deletion. Reject a casc
 
 ### Deferred authentication design
 
+Defer the `seemsfine-mcp` skill for agents operating an existing application without source code or the CLI until SeemsFine implements both authentication and authorization.
+
 Keep `verifyDispatch()` and `acceptDispatch()` for now. When designing authentication, revisit whether an immutable shared request context could replace the MCP `WeakMap`. Preserve the original tenant and intended registered route through `app.request()`. Confirm the registered handler ran before accepting success.
 
 Keep authorization separate and check it after authentication. Even if the caller can access both tenants, reassigning a hostname mid-request could send the tool call to the wrong tenant.

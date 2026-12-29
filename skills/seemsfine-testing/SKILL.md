@@ -1,6 +1,6 @@
 ---
 name: seemsfine-testing
-description: Test SeemsFine routes with Bun and app.request(), isolate databases and deployment settings, verify HTTP errors, and check stored state after failed writes.
+description: Test SeemsFine routes with Bun and app.request(), isolate databases and deployment settings, verify HTTP errors, test MCP discovery and tool calls, and check stored state after failed writes.
 ---
 
 # Test through the application
@@ -58,6 +58,13 @@ test('a rejected rename keeps the original project', async () => {
 ```
 
 After a rejected create, list by a distinguishing value and check for unexpected rows. After a conflict, read every affected record. Include disabled records explicitly if needed. A 500 from action output validation can follow a successful write.
+
+## Check MCP tools locally (optional)
+
+Run the same in-memory Solo test in a fresh process with `FINE_MCP_ENABLED=true`. Pass `{ mcpOperations: ['get'] }` as the second argument to `app.register()`. After the final read, use an MCP client with its HTTP requests routed through `app.request()` to `/mcp` on this test app.
+
+1. Check that `tools/list` includes `projects_get` and excludes `projects_update`.
+2. Send `tools/call` with `{ name: 'projects_get', arguments: { id: data.id } }`. Expect `isError` to be false and `structuredContent.data` to contain the same ID and the original name `Atlas`.
 
 ## Separate settings and owners
 

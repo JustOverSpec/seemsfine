@@ -1,6 +1,6 @@
 ---
 name: seemsfine
-description: Start or compose a SeemsFine app in Bun, choose collections or actions, manage FineServer startup and shutdown, or inspect metadata and OpenAPI.
+description: Start or compose a SeemsFine app in Bun, choose collections or actions, expose an action as an MCP tool, manage FineServer startup and shutdown, or inspect metadata and OpenAPI.
 ---
 
 # Compose a SeemsFine app
@@ -29,7 +29,7 @@ app.action({
   path: '/word-count',
   input: z.object({
     text: z.string().regex(/\S/),
-  }),
+  }).describe('Count whitespace-separated words in a passage.'),
   output: z.object({
     count: z.number().int(),
   }),
@@ -48,6 +48,8 @@ try {
 ```
 
 Expect 200 and `{"data":{"count":2}}`. Omit `text` and expect 422. GET supplies decoded strings. Other action methods take a JSON object. Return the plain result. The framework validates it and adds `data`. Invalid output yields 500 after the handler runs, so check business rules before writing. Side effects survive output failure.
+
+By default, MCP offers the action as `count_words`. Use `.describe()` on the input object to tell agents when to call it. Set `mcp: false` in `app.action()` to omit the tool while keeping `GET /word-count`.
 
 ## Inspect and run
 
