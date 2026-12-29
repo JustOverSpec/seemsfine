@@ -323,10 +323,11 @@ test('PATCH leaves defaults on untouched fields alone', async () => {
     }),
   })
 
-  // Isolate write-time defaults from the evaluations Zod performs when generating OpenAPI.
-  app = new FineServer({ datastore, openApi: false })
+  app = new FineServer({ datastore })
   app.register(new Collection({ name: 'users', schema }))
   await app.open()
+  // Count only write-time defaults because startup prepares the schema snapshot.
+  defaults = 0
   const created = ResourceResponse.parse(await (await write('/users', account)).json())
   const updated = await write(`/users/${created.data.id}`, { name: 'Changed' }, 'PATCH')
 

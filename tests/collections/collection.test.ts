@@ -6,6 +6,8 @@ import { Collection, FineServer } from 'seemsfine'
 import { Controller } from 'seemsfine/controllers'
 import { NamedResource } from 'seemsfine/models'
 
+import { runScript } from '../run-script.ts'
+
 const Account = NamedResource.extend({
   password: z.string(),
   email: z.email(),
@@ -117,23 +119,28 @@ test('descriptions expose query fields, unique constraints and explicit permissi
   expect(collections[1]?.deletable).toBe(true)
 })
 
-test.each([
-  ['id', 'read-only'],
-  ['tenantId', 'reserved tenant'],
-] as const)('startup rejects %s in a controller declaration even with OpenAPI disabled', async (field, reason) => {
-  class Accounts extends Controller<AccountModel> {
-    static readonly createInput = z.object({ [field]: z.uuid().optional() })
-  }
-  const app = new FineServer({ openApi: false })
+test('startup rejects protected controller fields even with OpenAPI disabled', () => {
+  runScript(
+    `
+    import assert from 'node:assert/strict'
+    import { z } from 'zod'
+    import { Collection, FineServer } from 'seemsfine'
+    import { Controller } from 'seemsfine/controllers'
+    import { NamedResource } from 'seemsfine/models'
 
-  app.register(new Collection({ name: 'accounts', schema: Account, controller: Accounts }))
-  try {
-    await expect(app.open()).rejects.toThrow(
-      new TypeError(`Accounts.createInput cannot include the ${reason} field '${field}'.`),
-    )
-  } finally {
-    await app.close()
-  }
+    for (const [field, reason] of [['id', 'read-only'], ['tenantId', 'reserved tenant']]) {
+      class Accounts extends Controller {
+        static readonly createInput = z.object({ [field]: z.uuid().optional() })
+      }
+      const app = new FineServer()
+
+      app.register(new Collection({ name: 'accounts', schema: NamedResource, controller: Accounts }))
+      const message = "Accounts.createInput cannot include the " + reason + " field '" + field + "'."
+      await assert.rejects(app.open(), new TypeError(message))
+    }
+    `,
+    { FINE_OPENAPI_ENABLED: 'false', FINE_SQLITE_PATH: ':memory:' },
+  )
 })
 
 test('offline descriptions reject an update schema that takes its parent ID from the body', async () => {

@@ -101,23 +101,34 @@ test('Multi reserves documentation for its docs host and leaves application and 
   )
 })
 
-test('disabling OpenAPI leaves the path to the application', async () => {
-  const app = new FineServer({ openApi: false })
+test('disabling OpenAPI skips generation while MCP stays available', () => {
+  runScript(
+    `
+    import assert from 'node:assert/strict'
+    import { z } from 'zod'
+    import { FineServer } from 'seemsfine'
+    import { ResponseLinks } from 'seemsfine/web'
 
-  app.get('/openapi.json', (c) => c.text('My own document'))
-  await app.open()
-  try {
-    expect(await (await app.request('/openapi.json')).text()).toBe('My own document')
-  } finally {
+    const app = new FineServer()
+    app.get('/openapi.json', c => c.text('My own document'))
+    z.globalRegistry.add(ResponseLinks, {
+      get example() {
+        throw new Error('Unexpected OpenAPI generation')
+      },
+    })
+    await app.open()
+    assert.equal(await (await app.request('/openapi.json')).text(), 'My own document')
+    assert.equal((await app.request('/mcp', { headers: { Origin: 'null' } })).status, 403)
     await app.close()
-  }
+    `,
+    { FINE_OPENAPI_ENABLED: 'false', FINE_SQLITE_PATH: ':memory:' },
+  )
 })
 
-test('OpenAPI generation fails before readiness and releases the owned connection only when docs are enabled', async () => {
+test('OpenAPI generation fails before readiness and releases the owned connection', async () => {
   const datastore = datastores.createSqliteDatastore(':memory:')
   const opening = spyOn(datastores, 'openDatastore').mockResolvedValueOnce(datastore)
   const app = new FineServer()
-  const disabled = new FineServer({ openApi: false })
 
   z.globalRegistry.add(ResponseLinks, {
     // Throw when the generator reads the example to verify that failed startup releases the database.
@@ -129,13 +140,10 @@ test('OpenAPI generation fails before readiness and releases the owned connectio
     await expect(app.open()).rejects.toThrow('Invalid pagination example')
     await expect(datastore.ping()).rejects.toBeInstanceOf(ConnectionError)
     expect((await app.request('/openapi.json')).status).toBe(503)
-    await disabled.open()
-    expect((await disabled.request('/openapi.json')).status).toBe(404)
   } finally {
     z.globalRegistry.remove(ResponseLinks)
     opening.mockRestore()
     await app.close()
-    await disabled.close()
     await datastore.close()
   }
 })

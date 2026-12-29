@@ -179,6 +179,25 @@ test('management paths and the deployment host cannot fall through to applicatio
   `)
 })
 
+test('an action cannot run with a tenant supplied by application middleware', () => {
+  runMulti(`
+    import { z } from 'zod'
+    const app = new FineServer()
+    app.use('/owner', async (c, next) => {
+      c.set('tenant', { ...c.var.tenant, id: c.req.header('X-Tenant-Id') })
+      await next()
+    })
+    app.action({
+      name: 'owner', method: 'GET', path: '/owner', input: z.object({}), output: z.uuid(),
+      handler: c => c.var.tenant.id
+    })
+    await app.open()
+    await app.request(deployment + '/tenants', registration)
+    const response = await app.request(blue + '/owner', { headers: { 'X-Tenant-Id': crypto.randomUUID() } })
+    assert.equal(response.status, 403)
+  `)
+})
+
 test('downstream middleware cannot replace the tenant selected by the hostname', () => {
   runMulti(`
     import { Controller } from 'seemsfine/controllers'

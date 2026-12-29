@@ -355,22 +355,33 @@ test('a running description reflects startup declarations and is rebuilt on reop
   }
 })
 
-test('without documentation, startup does not run defaults and the first description is reused', async () => {
-  let defaults = 0
-  const schema = Resource.extend({ counter: z.number().default(() => ++defaults) })
-  const app = new FineServer({ openApi: false })
+test('without OpenAPI or MCP, only the first description evaluates defaults', () => {
+  runScript(
+    `
+    import assert from 'node:assert/strict'
+    import { z } from 'zod'
+    import { Collection, FineServer } from 'seemsfine'
+    import { Resource } from 'seemsfine/models'
+    import { createOpenApi } from 'seemsfine/web'
 
-  app.register(new Collection({ name: 'items', schema }))
-  await app.open()
-  try {
-    expect(defaults).toBe(0)
+    let defaults = 0
+    const schema = Resource.extend({ counter: z.number().default(() => ++defaults) })
+    const app = new FineServer()
+
+    app.register(new Collection({ name: 'items', schema }))
+    await app.open()
+    assert.equal(defaults, 0)
+    assert.equal((await app.request('/openapi.json')).status, 404)
+    assert.equal((await app.request('/mcp')).status, 404)
     const snapshot = await app.describe()
     const reads = defaults
 
-    expect(reads).toBeGreaterThan(0)
-    expect(await app.describe()).toEqual(snapshot)
-    expect(defaults).toBe(reads)
-  } finally {
+    assert.ok(reads > 0)
+    assert.deepEqual(await app.describe(), snapshot)
+    assert.equal(defaults, reads)
     await app.close()
-  }
+    assert.ok(createOpenApi(await app.describe()).paths['/items'])
+    `,
+    { FINE_OPENAPI_ENABLED: 'false', FINE_MCP_ENABLED: 'false', FINE_SQLITE_PATH: ':memory:' },
+  )
 })

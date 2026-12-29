@@ -42,6 +42,7 @@ The decidedly unglamorous things that make good applications good.
 | [Data models](examples/06-data-models.ts) | Define and validate records with Zod. |
 | [Persistence](examples/07-model-persistence.ts) | Register a collection with `app.register()` to create, list, read and update records over HTTP. Opt in to deletion per collection. |
 | [OpenAPI](examples/08-openapi.ts) | Inspect registered collections and generate an OpenAPI 3.1 document without opening a database. |
+| [Actions and MCP](examples/09-actions.ts) | Check salon availability over HTTP and offer the same action as an MCP tool. |
 
 **Planned features** include user accounts, authentication, password hashing, session management and CSRF protection.
 
@@ -86,11 +87,11 @@ SeemsFine is HTTP-first. People, applications and agents can use the same HTTP A
 
 ### Before you deploy or upgrade
 
-**Collection routes, Multi tenant management and the OpenAPI document are public by default.** Anyone who can reach those routes can read and change records, use any available DELETE route, manage tenant registrations and inspect the published schemas. A tenant hostname selects whose data the request uses. It does not identify the caller.
+**SeemsFine provides no authentication.** Collection routes, actions, `/mcp`, Multi tenant management and the OpenAPI document are public by default. Anyone who can reach them can invoke tools and actions, read and change records, use available DELETE routes, manage tenant registrations over HTTP and inspect published schemas. A tenant hostname selects whose data the request uses. It does not identify the caller.
 
-If you're upgrading, remove the old registration and server access callbacks. SeemsFine no longer calls them. Before exposing the server, enforce access at a trusted gateway or reverse proxy and block direct connections that bypass it. Protect every host, including the deployment and documentation hosts. Middleware you add with `app.use()` runs after the built-in documentation and tenant handlers and cannot protect them.
+If you're upgrading, remove the old registration and server access callbacks. SeemsFine no longer calls them. Before exposing the server, enforce access at a trusted gateway or reverse proxy and block direct connections that bypass it. Protect every host, including the deployment and documentation hosts. For local development, bind to loopback with `FINE_SERVER_LISTEN_IP=127.0.0.1`. Middleware you add with `app.use()` runs after the built-in documentation, MCP and tenant handlers and cannot protect them.
 
-Review [what the document exposes](#serve-the-document-over-http) or disable its HTTP route with `new FineServer({ openApi: false })`. This setting leaves record and management routes available.
+Review [what the document exposes](#serve-the-document-over-http) or disable the built-in route with `FINE_OPENAPI_ENABLED=false`.
 
 ### Collections
 
@@ -243,6 +244,40 @@ If you override `list`, registered GET routes pass a resolved query, while direc
 
 Direct controller calls return model records that can include private fields. In a custom handler, return only the fields you intend to expose. Use `bookings.visibleFields` to follow the registered route’s visibility rules.
 
+### Register an action
+
+A salon customer wants to know whether a slot is free without seeing anyone else's booking. The [single-chair salon](examples/09-actions.ts) uses fixed slots and checks for bookings at the exact start time. It returns only an availability flag. Checking a slot does not reserve it.
+
+Run `FINE_SERVER_LISTEN_IP=127.0.0.1 bun examples/09-actions.ts` and try `GET /availability?startsAt=2030-01-07T10:00:00Z`. With an empty calendar you get `{"data":{"available":true}}`. Send `POST /bookings` with the JSON body `{"startsAt":"2030-01-07T10:00:00Z"}`. Repeat the GET to see `{"data":{"available":false}}`.
+
+Register the action with `app.action()` before opening the server. Declare its name, method, path, Zod input and output schemas and handler. Describe the input object with `.describe()` to tell agents when to use the tool.
+
+GET input fields must accept decoded query strings. For example, `?count=2` supplies `"2"`, so a plain `z.number()` rejects it. POST, PUT, PATCH and DELETE take a JSON object. SeemsFine validates the input before calling `handler(c, input)` with the Hono context and typed values.
+
+Return a plain value or a promise for one. SeemsFine validates the result against `output` and wraps the parsed value in `data`. Invalid output produces a generic `500 Internal Server Error` without exposing the invalid result. The handler has already run. SeemsFine does not roll back writes or other side effects. Your application owns access checks, the fields it returns and any recovery from failed operations.
+
+### Expose MCP tools
+
+The Model Context Protocol (MCP) endpoint is enabled by default (`FINE_MCP_ENABLED=true`). Read `config.mcpEnabled` after initialization. Set `FINE_MCP_ENABLED=false` to disable MCP while keeping the application routes.
+
+Connect over HTTP only at `/mcp` on the Solo application host or a registered Multi tenant host. If an MCP request includes an `Origin` header, it must match the request URL’s origin exactly. A different origin or `Origin: null` returns `403`. Tenant management is never available as a tool.
+
+**Tool enrollment is not authorization.** [Protect the gateway and block direct access](#before-you-deploy-or-upgrade) before exposing the server.
+
+Protect `/mcp` itself at the gateway. Tool calls use `app.request()` internally, so they run the target route’s middleware without going back through the gateway. The internal request keeps the original URL origin and request environment. It sets `Accept` and `Content-Type` to `application/json` and forwards only `Authorization` and `Cookie` when present.
+
+Keep method and path rewrites off tool routes. If an outer Hono app copies the routes with `route()`, MCP returns `403` because the internal request cannot run that app’s middleware.
+
+By default, `app.register(bookings)` offers every supported operation as `<collection>_<operation>`. The operations are `list`, `get`, `create`, `update` and, only for collections with `deletable: true`, `delete`.
+
+- `app.register(bookings, { mcpOperations: ['list', 'get'] })` offers only `bookings_list` and `bookings_get` for bookings. HTTP writes remain available.
+- `app.register(bookings, { mcp: false })` leaves the collection out of MCP.
+- An action uses its declared name, such as `find_availability`. Set `mcp: false` in the action declaration to omit only its tool. The HTTP route, offline description and OpenAPI entry remain.
+
+To expand a relationship with `include`, the target collection must offer its `get` tool.
+
+Use the tool's input schema for structured read arguments. Lists accept `filter`, `sort`, `include`, `fields` and `page`. Item reads accept `include` and `fields`. Supply `id` for get, update and delete, and any required parent IDs for nested collections. Pass writable fields directly alongside IDs for writes, without a `data` wrapper. For `find_availability`, pass `{"startsAt":"2030-01-07T10:00:00Z"}`.
+
 ### What goes over the wire?
 
 Import `ResourceResponse`, `ListResponse` and `ErrorResponse` from `seemsfine/web` to validate HTTP responses. That entry point also provides the `PaginationParams` and `QueryParams` schemas. For direct datastore operations, import `ListFilter`, `ListSort` and `ListPage` from `seemsfine/datastores`.
@@ -303,7 +338,7 @@ See the [collection HTTP contract](CODING_STANDARDS.md#collection-http-contract)
 
 Run `bun examples/08-openapi.ts` from the repository root to print the [orders API](examples/08-openapi.ts) as JSON. Look for `/orders` and `/orders/{id}` under `paths`.
 
-In your application, register the collections first. You can then generate the document before `app.open()`.
+In your application, register the collections and actions first. You can then generate the document before `app.open()`.
 
 ```ts
 import { createOpenApi } from 'seemsfine/web'
@@ -312,13 +347,13 @@ const description = await app.describe()
 const document = createOpenApi(description, { title: 'Salon', version: '1.0.0' })
 ```
 
-`app.describe()` initializes configuration and returns a snapshot of the deployment mode, domain and registered collections. Each entry in `description.collections` includes the path, `create`, `update` and `output` schemas, `queryFields`, `relationships`, `uniqueConstraints` and `deletable`. In Multi, `description.tenants` describes the deployment’s tenant collection. Changing the snapshot leaves the application untouched.
+`app.describe()` initializes configuration and returns a snapshot of the deployment mode, domain, registered collections and actions. Each entry in `description.collections` includes the path, `create`, `update` and `output` schemas, `queryFields`, `relationships`, `uniqueConstraints` and `deletable`. In Multi, `description.tenants` describes the deployment’s tenant collection. Changing the snapshot leaves the application untouched.
 
-By default, `app.open()` builds the snapshot and OpenAPI document once per startup, after installing database constraints. If generation fails, the server stays unavailable. With `openApi: false`, a running server waits for the first `app.describe()` call to build its snapshot and reuses it until shutdown. Before startup, each call describes the current registrations without opening a database.
+By default, `app.open()` builds the snapshot and OpenAPI document once per startup, after installing database constraints. If generation fails, the server stays unavailable. The server defers the snapshot until the first `app.describe()` call only if you disable both OpenAPI (`FINE_OPENAPI_ENABLED=false`) and MCP (`FINE_MCP_ENABLED=false`). It reuses the snapshot until shutdown. Before startup, each call describes the current registrations without opening a database.
 
 Zod can evaluate dynamic defaults during schema generation, including at startup. Keep those functions free of side effects and their return values safe to publish.
 
-`createOpenApi()` describes every registered collection and, in Multi, tenant management. Custom Hono routes are omitted.
+`createOpenApi()` describes registered collections and actions plus tenant management in Multi. Raw Hono routes are excluded from the offline description, OpenAPI and MCP.
 
 ### Serve the document over HTTP
 
@@ -326,7 +361,7 @@ Zod can evaluate dynamic defaults during schema generation, including at startup
 
 Review schemas, descriptions, examples and default values before publishing. A writable field such as `password` can appear in a request schema even when responses omit it. Zod publishes examples as written, so include only writable fields in input examples. Avoid overriding generated keywords such as `properties` and `additionalProperties` in schema metadata.
 
-To disable the built-in route and skip startup generation, use `new FineServer({ openApi: false })`. This leaves the path available for your own handler.
+OpenAPI and MCP have independent deployment settings. `FINE_OPENAPI_ENABLED` defaults to `true`. Read `config.openApiEnabled` after initialization. Set `FINE_OPENAPI_ENABLED=false` to skip generating and serving the built-in document. You can still register your own handler at `/openapi.json`, use record and management routes and call `createOpenApi()` offline.
 
 ## Startup and shared services
 
@@ -377,6 +412,7 @@ With `FINE_DEPLOYMENT_DOMAIN=example.com`, the hostname determines which routes 
 | `deployment.example.com` | `GET /tenants`, `POST /tenants` | List or register tenants. |
 | `acme.example.com` | `GET /tenant`, `PATCH /tenant`, `DELETE /tenant` | Manage Acme's registration. |
 | `acme.example.com` | Application routes such as `GET /bookings` | Work with Acme's records. |
+| `acme.example.com` | `/mcp` over HTTP | Call Acme's enabled tools. |
 
 Protect both `/tenants` and `/tenant` [before deployment](#before-you-deploy-or-upgrade). The first lives on the deployment host and the second on every registered tenant host.
 

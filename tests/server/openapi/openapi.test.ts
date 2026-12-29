@@ -27,6 +27,7 @@ const orders: CollectionDescription = {
 const solo: ApplicationDescription = {
   deploymentMode: 'SOLO',
   deploymentDomain: 'example.com',
+  actions: [],
   collections: [orders],
 }
 

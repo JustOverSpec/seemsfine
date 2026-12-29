@@ -86,18 +86,36 @@ Require `deletable: true` for HTTP and direct controller deletion. Reject a casc
 
 ### Access and tenant isolation
 
-**Every reachable collection, tenant management and documentation endpoint is public.** Enforce access outside SeemsFine [before deployment](README.md#before-you-deploy-or-upgrade). Application `app.use()` middleware runs after built-in documentation and tenant handlers. Hostname resolution selects the data owner. It cannot authenticate the caller.
+**Treat all reachable collections, actions, MCP tools, tenant management and documentation endpoints as public.** Tool enrollment grants no access protection. Enforce access outside SeemsFine [before deployment](README.md#before-you-deploy-or-upgrade). Application `app.use()` middleware runs after built-in documentation, MCP and tenant handlers. Hostname resolution selects the data owner. It cannot authenticate the caller.
 
 - Reserve `tenants` in Solo and Multi. Use [TenantResource](src/models/tenant.ts) for deployment-owned registrations. Require lowercase domains on POST and PATCH. Enforce uniqueness and indexed equality lookup.
 - In Multi, use `DeploymentController` for management and keep application routes off the deployment host. Derive ownership from the registration selected by hostname. Reject tenant operations without a valid tenant ID. Never accept ownership from the body or fall back to unscoped access. See the [host and route table](README.md#one-server-two-deployment-modes).
 - Isolate `{ deployment: true }`, `{ solo: true }` and each `{ tenantId }` in every datastore. Keep tenant-owned records outside deployment scope. Reject writes to missing tenants, including requests still in flight after deletion.
 - Check every collection before deleting a tenant. Return `409` if any records remain. Make the check and deletion atomic with respect to tenant writes.
 
-### Deferred collection atomicity
+### Deferred authentication design
 
-Defer `atomic` until an adapter supports it. The planned default is false. With `atomic: true`, each controller create, update or delete call gets one transaction. Datastore operations join automatically. The adapter owns connections, pooling, transactions and isolation. Reject unsupported opt-ins at startup.
+Keep `verifyDispatch()` and `acceptDispatch()` for now. When designing authentication, revisit whether an immutable shared request context could replace the MCP `WeakMap`. Preserve the original tenant and intended registered route through `app.request()`. Confirm the registered handler ran before accepting success.
 
-Keep SQLite’s integrity checks. Preventing conflicting bookings requires suitable isolation or constraints beyond rollback. Initial scope excludes SQLite opt-in, nested transactions and automatic retries.
+Keep authorization separate and check it after authentication. Even if the caller can access both tenants, reassigning a hostname mid-request could send the tool call to the wrong tenant.
+
+### Deferred collection and action atomicity
+
+Defer `atomic` until an adapter supports the proposed datastore capability `transaction<T>(operation: () => Promise<T>): Promise<T>`. Default to `atomic: false` for both collections and actions. Reject unsupported opt-ins at startup.
+
+With `atomic: true` on a collection, each standalone controller create, update or delete gets one transaction. An enclosing action with `atomic: true` owns a single transaction. It starts after input validation, commits only after successful output validation and rolls back on failure. All operations on the same datastore join automatically across `await` calls, without passing handles or committing independently.
+
+The adapter isolates concurrent requests by reserving an exclusive SQL connection or MongoDB session per transaction. Run operations sequentially. Initial scope excludes retries, nested transactions, cross-datastore transactions and external side effects.
+
+Defer SQLite opt-in and keep its integrity checks. Preventing conflicting bookings requires suitable isolation or constraints beyond rollback.
+
+## Registered actions and MCP
+
+Register actions with `app.action()` so HTTP, offline descriptions, OpenAPI and MCP share one declaration. GET input schemas must accept decoded query strings. Validate those strings or the JSON object for POST, PUT, PATCH and DELETE before invoking the typed handler.
+
+Validate the handler’s result against the output schema before wrapping the parsed value in `data`. Return a generic `500` for invalid output without disclosing the result. This check runs after the handler and cannot roll back its side effects. Application developers own access checks, output visibility and recovery. Keep checks that can reject a write ahead of persistence.
+
+Serve MCP only over HTTP at `/mcp` in Solo and on registered Multi tenant hosts. When an `Origin` header is present on an MCP request, reject it with `403` unless it matches the request URL’s origin exactly. Keep tenant management and raw Hono routes out of the tool list. Route tool calls through the same application routes so tenant scope, validation and middleware still apply. Keep [tool selection](README.md#expose-mcp-tools) independent of HTTP access and OpenAPI generation.
 
 ## Collection HTTP contract
 
@@ -158,7 +176,9 @@ For [standalone initialization](README.md#startup-and-shared-services), `initial
 
 Derive [application metadata](README.md#describe-an-application-and-generate-openapi) from the same input schemas, visible fields, query rules, relationships and constraints used by requests. Return a detached snapshot. Offline `app.describe()` reuses startup checks with separate inclusion maps and opens no datastore.
 
-- With `openApi: false`, skip the route and defer the snapshot until the first description request. At shutdown, discard any cached snapshot and OpenAPI document. Schema generation can evaluate dynamic defaults, so keep them pure and safe to publish.
+- Read `FINE_OPENAPI_ENABLED` through `config.openApiEnabled` (default `true`).
+- With `FINE_OPENAPI_ENABLED=false`, skip generating and serving the built-in document. Leave `/openapi.json` available to application handlers and keep offline `createOpenApi()` available.
+- Defer the snapshot until the first `app.describe()` call only when both `FINE_OPENAPI_ENABLED` and `FINE_MCP_ENABLED` are false. At shutdown, discard any cached snapshot and OpenAPI document. Schema generation can evaluate dynamic defaults, so keep them pure and safe to publish.
 - Generate OpenAPI in `src/server/openapi/` using the snapshot and `src/web/response.ts`. Re-export `createOpenApi` directly from the generator through `seemsfine/web` so offline tools can avoid loading the server runtime.
-- Document writable inputs and visible outputs separately for every collection and Multi tenant management. Exclude custom Hono routes. Document method-level business rules separately. Check the contract against `app.request()`.
+- Document writable inputs and visible outputs separately for every collection and Multi tenant management. Include registered action input and output schemas. Exclude raw Hono routes. Document method-level business rules separately. Check the contract against `app.request()`.
 - Serve `/openapi.json` publicly by default on Solo application hosts and the Multi documentation host. Apply each request’s origin without rebuilding schemas or mutating the shared document.

@@ -119,6 +119,11 @@ export async function parseJson<T>(c: Context, schema: ZodType<T>): Promise<T> {
     throw error
   }
 
+  return validateInput(body, schema)
+}
+
+/** Give query and JSON schema failures the same safe field diagnostics. */
+export async function validateInput<T>(body: unknown, schema: ZodType<T>): Promise<T> {
   const result = await schema.safeParseAsync(body)
 
   if (!result.success) throw new RequestValidationError(result.error)

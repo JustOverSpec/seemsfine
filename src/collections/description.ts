@@ -24,7 +24,7 @@ export type CollectionDescription = {
  * Choose the schema direction because a default can make a field optional only on input. Leave values
  * that JSON Schema cannot express unconstrained so clients can discover the rest of the collection.
  */
-function describeSchema(schema: z.ZodObject, io: 'input' | 'output'): JsonSchema {
+export function describeSchema(schema: z.ZodType, io: 'input' | 'output'): JsonSchema {
   const json = z.toJSONSchema(schema, {
     io,
     unrepresentable: 'any',

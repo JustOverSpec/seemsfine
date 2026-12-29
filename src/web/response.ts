@@ -98,7 +98,7 @@ export function selectFields(record: ResourceResponse['data'], fields: ReadonlyS
 }
 
 /** Keep the response envelope independent of the selected model fields. */
-export function resourceResponse(data: ResourceResponse['data']): ResourceResponse {
+export function resourceResponse<T>(data: T) {
   return { data }
 }
 
