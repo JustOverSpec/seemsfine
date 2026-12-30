@@ -16,13 +16,25 @@ An agent-first framework for building web applications.
 
 ## Start a salon app
 
-You need Bun and Git with HTTPS read access to `sp4rks/seemsfine` to install the pinned framework revision. Run these commands from the SeemsFine repository root. Choose a destination outside the checkout that doesn’t exist yet.
+With Bun and the [standalone `seemsfine` binary](#call-the-salon-api-from-the-command-line) on your path, choose a destination that doesn’t exist yet. The CLI resolves relative paths from your current directory. The full destination path must be valid UTF-8. Solo serves one tenant by default. For Multi, use `seemsfine new salon --multi` instead.
 
-Solo serves one tenant by default. For Multi, use `bun run new ../salon --multi` as the first command.
+```sh
+seemsfine new salon
+cd salon
+```
+
+The CLI creates the app offline using the generator and templates bundled with that binary version. You don’t need a framework checkout or Rust to create or run the app.
+
+**From a framework checkout**, you can use Bun directly. Run these commands from the repository root with a new destination outside the checkout. For Multi, use `bun run new ../salon --multi` instead.
 
 ```sh
 bun run new ../salon
 cd ../salon
+```
+
+Both commands print the app’s `path`, `mode` and next `steps` as JSON. From the app directory, install dependencies, run the tests and start the server. `bun install` needs Git with HTTPS read access to `sp4rks/seemsfine` for the pinned framework revision.
+
+```sh
 bun install
 bun test
 bun run dev
@@ -436,20 +448,25 @@ OpenAPI and MCP have independent deployment settings. `FINE_OPENAPI_ENABLED` def
 
 ### Call the salon API from the command line
 
-The optional Rust CLI reads the running server’s OpenAPI document and calls its HTTP routes. The standalone `seemsfine` binary needs only network access to the server. You can run it without Bun or an application checkout. It never falls back to MCP.
+The standalone `seemsfine` binary can [create an app locally](#start-a-salon-app) with Bun. Its remote commands (`connect`, `inspect` and `call`) need only network access to the running server. They work without Bun or an application checkout and use OpenAPI and HTTP, with no fallback to MCP.
 
-From the repository root, build the binary with Cargo and start the [salon example](examples/09-actions.ts) with Bun.
+To build the binary from source, run Cargo from the repository root and put the binary on your path.
 
 ```sh
 cargo build --locked --release --manifest-path cli/Cargo.toml
+export PATH="$PWD/cli/target/release:$PATH"
+```
+
+To try the remote commands, start the [salon example](examples/09-actions.ts) in a second terminal at the repository root with Bun.
+
+```sh
 bun install --frozen-lockfile
 FINE_SERVER_LISTEN_IP=127.0.0.1 bun examples/09-actions.ts
 ```
 
-In a second terminal at the repository root, put the binary on your path. Pass the exact Solo origin on every command.
+Back in the first terminal, pass the exact Solo origin on every remote command.
 
 ```sh
-export PATH="$PWD/cli/target/release:$PATH"
 origin=http://127.0.0.1:3000
 seemsfine connect "$origin"
 seemsfine inspect "$origin"
@@ -472,9 +489,9 @@ To read the booking, replace `BOOKING_ID` with the returned `data.id` in `seemsf
 
 `call` writes successful JSON responses to stdout and leaves it empty for `204`. Failures exit nonzero with diagnostics, including HTTP status and API errors when available, on stderr.
 
-In [Multi](#one-server-two-deployment-modes), pass the documentation origin on every command, for example `https://docs.example.com`. For tenant operations, supply a single label with `--tenant blue` to call `blue.example.com`. For deployment operations, use `--deployment` to call `deployment.example.com`.
+In [Multi](#one-server-two-deployment-modes), pass the documentation origin on every remote command, for example `https://docs.example.com`. For tenant operations, supply a single label with `--tenant blue` to call `blue.example.com`. For deployment operations, use `--deployment` to call `deployment.example.com`.
 
-Every command [revalidates the cached document](CODING_STANDARDS.md#application-metadata-and-openapi) for that origin. If discovery fails, the command stops. The CLI never uses stale metadata or replays a write.
+Every remote command [revalidates the cached document](CODING_STANDARDS.md#application-metadata-and-openapi) for that origin. If discovery fails, the command stops. The CLI never uses stale metadata or replays a write.
 
 ## Startup and shared services
 

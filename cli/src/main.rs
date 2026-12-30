@@ -1,13 +1,27 @@
 mod http;
 mod openapi;
+mod scaffold;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use url::Url;
 
-/// Inspect and call a SeemsFine API using its live OpenAPI document.
+/// Create a SeemsFine app or inspect and call a live API.
 #[derive(Parser)]
 enum Command {
+    /// Create an application locally with Bun (Solo by default).
+    New {
+        destination: String,
+        /// Create a Multi application.
+        #[arg(long)]
+        multi: bool,
+    },
+    #[command(flatten)]
+    Remote(Remote),
+}
+
+#[derive(clap::Subcommand)]
+enum Remote {
     /// Fetch or revalidate the OpenAPI cache for this origin.
     Connect {
         /// HTTP(S) application origin (Solo) or docs origin (Multi).
@@ -74,11 +88,14 @@ fn parse_origin(origin: &str) -> Result<Url> {
 }
 
 fn main() -> Result<()> {
-    let command = Command::parse();
+    let command = match Command::parse() {
+        Command::New { destination, multi } => return scaffold::create(&destination, multi),
+        Command::Remote(command) => command,
+    };
     let origin = match &command {
-        Command::Connect { origin }
-        | Command::Call { origin, .. }
-        | Command::Inspect { origin, .. } => origin,
+        Remote::Connect { origin }
+        | Remote::Call { origin, .. }
+        | Remote::Inspect { origin, .. } => origin,
     };
     let origin = parse_origin(origin)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -90,8 +107,8 @@ fn main() -> Result<()> {
         .into();
     let (api, status) = http::discover(&agent, &origin)?;
     match command {
-        Command::Connect { .. } => println!("{status}"),
-        Command::Call {
+        Remote::Connect { .. } => println!("{status}"),
+        Remote::Call {
             operation_id,
             path,
             query,
@@ -110,8 +127,8 @@ fn main() -> Result<()> {
             }
             http::call(&agent, &op.method, &target, body)?;
         }
-        Command::Inspect { json: true, .. } => println!("{}", api.document),
-        Command::Inspect { operation_id, .. } => {
+        Remote::Inspect { json: true, .. } => println!("{}", api.document),
+        Remote::Inspect { operation_id, .. } => {
             let operations = &api.operations;
             if let Some(id) = operation_id {
                 let op = operations.get(&id).context("unknown operationId")?;
