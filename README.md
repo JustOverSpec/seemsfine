@@ -14,6 +14,31 @@ An agent-first framework for building web applications.
 
 ---
 
+## Start a salon app
+
+You need Bun and Git with HTTPS read access to `sp4rks/seemsfine` to install the pinned framework revision. Run these commands from the SeemsFine repository root. Choose a destination outside the checkout that doesn’t exist yet.
+
+Solo serves one tenant by default. For Multi, use `bun run new ../salon --multi` as the first command.
+
+```sh
+bun run new ../salon
+cd ../salon
+bun install
+bun test
+bun run dev
+```
+
+Commit the app’s `bun.lock`. **Keep the server on loopback** because there’s no authentication. For Solo, open another terminal, create a stylist and look for Alex in the list’s `data` array.
+
+```sh
+curl --json '{"name":"Alex"}' http://127.0.0.1:3000/stylists
+curl http://127.0.0.1:3000/stylists
+```
+
+From the app root, `bun run describe` and `bun run openapi` print JSON offline without starting the server or opening storage.
+
+**For Multi**, run these commands from the app root. Register Blue once with `bun run tenant:create "Blue" blue.seemsfine.localhost` and list registrations with `bun run tenant:list`. Both run locally without a listener. Follow the generated README to call `/stylists` on Blue’s host.
+
 ## Run the developer guide
 
 Build and test an Orders API, look up the public package exports or open an OpenAPI 3.1 document in Scalar. From this checkout, run the following commands with Bun.
