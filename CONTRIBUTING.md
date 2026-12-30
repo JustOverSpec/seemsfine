@@ -12,7 +12,7 @@ Trace startup and one request. What can the server resolve once? What must it ch
 
 ## Choose the smallest change
 
-Check nearby SeemsFine code, call sites, tests and examples. Consult [Multi21 for relevant designs](AGENTS.md#using-the-archives). Look for an existing extension point or a native Hono or Zod feature. Identify what you can reuse or delete and what falls outside the request.
+Check nearby SeemsFine code, call sites, tests and examples. For relevant designs and migrations, consult the [supplied archives](AGENTS.md#using-the-archives). Look for an existing extension point or a native Hono or Zod feature. Identify what you can reuse or delete and what falls outside the request.
 
 For a new area or substantial restructuring, agree on the directory layout, what each part owns and which parts may import each other before implementing. Routine changes need no proposal. Revisit settled decisions only when new evidence changes the tradeoff.
 

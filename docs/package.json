@@ -3,14 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun --bun vite build --base ./ --logLevel error && mkdir -p dist/pages && cp pages/*.md dist/pages/",
+    "build": "bun --bun vite build --base ./ --logLevel error && mkdir -p dist/pages && cp pages/*.md dist/pages/ && cp node_modules/@sparks/studiov2/dist/fonts/LICENSE-* dist/",
     "dev": "bun --bun vite",
     "check": "tsc --noEmit && biome check . && bun run test",
     "test": "bun run build && bun tests/browser.ts"
   },
   "dependencies": {
     "@scalar/api-reference-react": "0.9.107",
-    "@sparks/studiov2": "file:vendor/sparks-studiov2-0.2.0.tgz",
+    "@sparks/studiov2": "file:vendor/sparks-studiov2-0.2.0-6988e0f4.tgz",
     "react": "19",
     "react-dom": "19",
     "zod": "4.6.7"

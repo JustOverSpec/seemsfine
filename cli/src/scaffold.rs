@@ -95,7 +95,7 @@ const STUDIO: &[(&str, &[u8])] = bundle![
     "cli/studio/salon.css",
     "cli/studio/tsconfig.json",
     "cli/studio/vite.config.ts",
-    "docs/vendor/sparks-studiov2-0.2.0.tgz",
+    "docs/vendor/sparks-studiov2-0.2.0-6988e0f4.tgz",
 ];
 
 pub fn studio(app: &str) -> Result<()> {

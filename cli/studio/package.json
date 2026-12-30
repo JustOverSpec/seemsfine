@@ -5,10 +5,10 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc --noEmit",
-    "build": "vite build --logLevel error"
+    "build": "vite build --logLevel error && cp node_modules/@sparks/studiov2/dist/fonts/LICENSE-* dist/"
   },
   "dependencies": {
-    "@sparks/studiov2": "file:vendor/sparks-studiov2-0.2.0.tgz",
+    "@sparks/studiov2": "file:vendor/sparks-studiov2-0.2.0-6988e0f4.tgz",
     "react": "19",
     "react-dom": "19"
   },

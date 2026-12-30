@@ -47,6 +47,6 @@ The browser fetches the adjacent document on each fresh load. **Open file** repl
 
 Edit the Markdown in [pages](pages/). Give each article one title, a short lead and level-two section headings. Keep section names stable for incoming links. Use fenced code blocks with a language and optional filename, such as `ts order.ts`. Add new pages to `navigation` in [site.tsx](src/site.tsx) and to [llms.txt](public/llms.txt).
 
-Vite runs under Bun so the build can render Markdown and prepare syntax tokens with Studio’s Shiki helper. Studio 0.2.0 in `vendor/` comes from commit `0aad6d91b855a324c0a0eeadfa23d918e900fb58` and supplies the components, fonts and Blueprint palette. SeemsFine owns the layout and navigation in `src/guide.css`, shared branding in `src/site.css` and artwork in `src/Artwork.tsx`.
+Vite runs under Bun so the build can render Markdown and prepare syntax tokens with Studio’s Shiki helper. The [Studio 0.2.0 archive](vendor/sparks-studiov2-0.2.0-6988e0f4.tgz) supplies the components, fonts and Blueprint palette. Its SHA-256 digest is `6988e0f43b2042be0f204a02e61823c28ad1b7883a44bce64d4b173d4a5a2b49`. SeemsFine owns the layout and navigation in `src/guide.css`, shared branding in `src/site.css` and artwork in `src/Artwork.tsx`.
 
 Run `bun run check` from `docs/` to check types, formatting, the production build, rendered links, navigation, downloads and real Scalar requests against temporary loopback servers. Install Chromium with `bunx playwright install chromium` or set `CHROME_BIN` to a local Chrome executable.

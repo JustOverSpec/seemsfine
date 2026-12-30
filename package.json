@@ -1,7 +1,11 @@
 {
   "name": "seemsfine",
+  "version": "0.0.0-private",
   "private": true,
   "type": "module",
+  "files": [
+    "src"
+  ],
   "exports": {
     ".": "./src/server/index.ts",
     "./controllers": "./src/controllers/index.ts",

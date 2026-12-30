@@ -30,9 +30,9 @@ Flag proposed contract changes to the architect immediately. Pause dependent wor
 
 ## Using the archives
 
-SeemsFine’s requirements take precedence over both references.
+SeemsFine’s requirements take precedence over any reference archives supplied for the task.
 
-- **For relevant design work**, consult Multi21 (`~/projects/zArchive/round2/hailmary/multi21/`) for examples of simple models, collections, controllers and routes. Skip it for unrelated changes.
-- **For migrations only**, inspect the relevant Hedra source, examples and tests in `~/projects/authski/.archive/hedra/`. Migrate only the requested feature. Preserve its behavior and guarantees, including edge cases. Adapt the examples and tests to SeemsFine and explain meaningful departures.
+- **For relevant design work**, consult the supplied design archive for examples of simple models, collections, controllers and routes.
+- **For migrations only**, inspect the relevant source, examples and tests in the supplied migration archive. Migrate only the requested feature. Preserve its behavior and guarantees, including edge cases. Adapt the examples and tests to SeemsFine and explain meaningful departures.
 
-Keep all of `~/projects/authski/.archive/` and the Multi21 archive read-only and in place. Never edit, move or delete archived files or run commands that write there. Install dependencies, build and test only in the SeemsFine checkout. Verify that building, testing and running SeemsFine require neither archive.
+Keep all supplied archives read-only and in place. Never edit, move or delete archived files or run commands that write there. Install dependencies, build and test only in the SeemsFine checkout. Verify that building, testing and running SeemsFine require no archives.
