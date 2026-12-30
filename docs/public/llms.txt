@@ -9,7 +9,7 @@ In the Markdown articles, resolve relative links against the directory containin
 ## Get started
 
 - [Choose a starter or run Hello World in a framework checkout](pages/start.md)
-- [Generate Solo and Multi apps with Bun or seemsfine new, run checks and manage local tenants](pages/starters.md)
+- [Generate Solo and Multi apps, add the optional Studio booking screen to Solo, run checks and manage local tenants](pages/starters.md)
 - [Choose a coding agent skill and verify the salon booking rules](pages/skills.md)
 - [Build the Orders API](pages/orders.md)
 - [Test the API in process](pages/testing.md)

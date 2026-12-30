@@ -11,7 +11,7 @@ cargo build --locked --release --manifest-path cli/Cargo.toml
 export PATH="$PWD/cli/target/release:$PATH"
 ```
 
-Use `seemsfine --help` to see the commands. To [generate a local app](?page=starters), `seemsfine new` also needs Bun.
+Use `seemsfine --help` to see the commands. To [generate a local app](?page=starters), `seemsfine new` also needs Bun. For a generated Solo salon, use `seemsfine studio <app>` to [add the optional booking screen](?page=starters#add-a-booking-screen-to-solo).
 
 ## Start the single-chair example
 

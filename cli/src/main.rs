@@ -16,6 +16,8 @@ enum Command {
         #[arg(long)]
         multi: bool,
     },
+    /// Add the optional Studio booking screen to a generated Solo salon offline.
+    Studio { app: String },
     #[command(flatten)]
     Remote(Remote),
 }
@@ -90,6 +92,7 @@ fn parse_origin(origin: &str) -> Result<Url> {
 fn main() -> Result<()> {
     let command = match Command::parse() {
         Command::New { destination, multi } => return scaffold::create(&destination, multi),
+        Command::Studio { app } => return scaffold::studio(&app),
         Command::Remote(command) => command,
     };
     let origin = match &command {

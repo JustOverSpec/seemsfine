@@ -53,6 +53,21 @@ From the app root, `bun run describe` and `bun run openapi` print JSON offline w
 
 **For Multi**, run these commands from the app root. Register Blue once with `bun run tenant:create "Blue" blue.seemsfine.localhost` and list registrations with `bun run tenant:list`. Both run locally without a listener. Follow the generated README to call `/stylists` on Blue’s host.
 
+### Add a booking screen to Solo
+
+Solo and Multi both start without Studio. You can add a React 19 and TypeScript booking screen to a new or existing generated Solo salon that retains `src/app.ts`, `src/actions/availability.ts` and `FINE_DEPLOYMENT_MODE=SOLO` in `.env`.
+
+Leave the API running. In another terminal at the app root, use the CLI, Bun and Node 24.
+
+```sh
+seemsfine studio .
+cd studio
+bun install
+bun run dev
+```
+
+The CLI creates only `studio/` offline and stops if that path already exists. Open the URL Vite prints. The [project guide](cli/studio/README.md) ships as `studio/README.md` and shows how to add a service, check availability and book a visit. Reload after adding records. Agents can find the guide through `studio/AGENTS.md`.
+
 ## Run the developer guide
 
 Build and test an Orders API, look up the public package exports or open an OpenAPI 3.1 document in Scalar. From this checkout, run the following commands with Bun.

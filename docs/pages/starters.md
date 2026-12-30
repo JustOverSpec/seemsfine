@@ -68,6 +68,23 @@ curl --resolve blue.seemsfine.localhost:3000:127.0.0.1 \
 
 Expect Alex in the list’s `data` array. Follow the generated README to create a service, check Alex’s availability and book an appointment on the same host. Stop the server with Ctrl+C. The default SQLite database under `.runtime/` keeps the record across restarts.
 
+## Add a booking screen to Solo
+
+Neither starter includes Studio by default. You can add the React 19 and TypeScript booking screen to a new or existing generated Solo salon. The CLI expects the original `src/app.ts` and `src/actions/availability.ts` paths and an explicit `FINE_DEPLOYMENT_MODE=SOLO` in the app’s `.env`.
+
+Start the API with `bun run dev`. In another terminal at the app root, use the [CLI](?page=cli), Bun and Node 24.
+
+```bash
+seemsfine studio .
+cd studio
+bun install
+bun run dev
+```
+
+`seemsfine studio <app>` creates only the app’s `studio/` directory offline. It refuses an existing file, directory or symlink at that path. Its JSON output points to the guide and lists the next steps. Only the separate install step may need network access.
+
+Open the URL Vite prints. Keep both servers on loopback. Follow the project guide in `studio/README.md` to create a stylist and service, check availability, book and cancel. Reload after adding records. Agents can find the guide through `studio/AGENTS.md`.
+
 ## Inspect and extend the app
 
 Run these commands from the app directory. Both print JSON without starting a listener or opening storage, even with `FINE_OPENAPI_ENABLED=false`.

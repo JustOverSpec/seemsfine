@@ -1,0 +1,75 @@
+body {
+  margin: 0;
+}
+
+.salon {
+  --lv-bg: #faf6ef;
+  --lv-surface: #fffdf9;
+  --lv-text: #382331;
+  --lv-muted: #674e5c;
+  --lv-line: #dfd1c9;
+  --lv-accent: #61264b;
+  --lv-on-accent: white;
+  --brand-hover: #441835;
+  --lv-radius: 14px;
+  --lv-control-radius: 6px;
+  --lv-space: clamp(18px, 3vw, 30px);
+
+  min-height: 100svh;
+  padding: clamp(32px, 8vh, 96px) var(--lv-space);
+  color: var(--lv-text);
+  background: var(--lv-bg);
+}
+
+.salon > * {
+  max-width: 860px;
+  margin-inline: auto;
+}
+
+.salon > header {
+  margin-bottom: 32px;
+  color: var(--lv-muted);
+}
+
+.salon strong {
+  color: var(--lv-accent);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+
+.salon h1 {
+  margin-block: 12px;
+  font:
+    400 clamp(44px, 7vw, 80px) / 1 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+  color: var(--lv-text);
+}
+
+.salon form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: var(--lv-space);
+}
+
+.salon > section p {
+  margin-bottom: 16px;
+}
+
+.salon .summary p {
+  font:
+    400 30px / 1.2 Georgia,
+    serif;
+  margin-bottom: 8px;
+}
+
+.salon [role="status"] {
+  color: var(--lv-muted);
+}
+
+.salon .lv-button {
+  min-height: 44px;
+  width: 100%;
+}
