@@ -1,6 +1,6 @@
 # Create a standalone app
 
-Start with a working stylists API, SQLite storage and isolated tests. Choose Solo for one salon or Multi for several salons with separate records on different hostnames.
+Start with the salon booking API, SQLite storage and isolated tests. Both modes include stylists, services, bookings and an availability action. Choose Solo for one salon or Multi for several salons with separate records on different hostnames.
 
 ## Generate the project
 
@@ -20,7 +20,7 @@ seemsfine new salon
 cd salon
 ```
 
-The CLI bundles the generator and templates, so generation works offline without a checkout. Use a UTF-8 path. Both generators print JSON with the destination `path`, selected `mode` and next `steps`. They reject an existing destination.
+The CLI bundles the generator and salon files, so generation works offline without a checkout. Use a UTF-8 path. Both generators print JSON with the destination `path`, selected `mode` and next `steps`. They reject an existing destination.
 
 ## Install and check the app
 
@@ -66,7 +66,7 @@ curl --resolve blue.seemsfine.localhost:3000:127.0.0.1 \
   http://blue.seemsfine.localhost:3000/stylists
 ```
 
-Expect Alex in the list’s `data` array. Stop the server with Ctrl+C. The default SQLite database under `.runtime/` keeps the record across restarts.
+Expect Alex in the list’s `data` array. Follow the generated README to create a service, check Alex’s availability and book an appointment on the same host. Stop the server with Ctrl+C. The default SQLite database under `.runtime/` keeps the record across restarts.
 
 ## Inspect and extend the app
 
@@ -79,4 +79,4 @@ bun run openapi
 
 Use `describe` to inspect registrations and `openapi` to export the [OpenAPI document](?page=openapi). Redirect stdout to a file outside the app to keep the JSON. These scripts and the tenant commands report failures on stderr and exit with status 1.
 
-Edit `src/collections/stylists.ts` and its registration in `src/app.ts`. Add a [collection](?page=collections) for another record type or an [action](?page=actions) for a named operation. Run `bun test` for the isolated in-memory tests in `tests/`. To run the live API from an agent, check the [MCP tool settings](?page=mcp).
+Start with the registrations in `src/app.ts`. See how `src/collections/bookings.ts` links a booking to a stylist and a service. The model in `src/models/booking.ts` prevents double bookings, and `src/actions/availability.ts` checks a slot without reserving it. Add a [collection](?page=collections) for another record type or an [action](?page=actions) for a named operation. Run `bun test` for the isolated in-memory tests in `tests/`. To run the live API from an agent, check the [MCP tool settings](?page=mcp).

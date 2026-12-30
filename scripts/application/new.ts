@@ -45,25 +45,30 @@ function findExistingParent(path: string, checkout: string) {
 }
 
 // Read only starter files, so local settings stay private and missing inputs fail before any writes.
-function readStarter(templates: string, name: string, mode: string) {
-  const shared = join(templates, 'shared')
+function readStarter(salon: string, name: string, mode: string) {
   const files = new Map<string, string>()
 
   for (const file of [
     'src/app.ts',
+    'src/actions/availability.ts',
+    'src/collections/bookings.ts',
+    'src/collections/services.ts',
     'src/collections/stylists.ts',
+    'src/controllers/booking.ts',
+    'src/models/booking.ts',
     'tests/setup.ts',
+    'tests/collections/bookings.test.ts',
     'tests/collections/stylists.test.ts',
     '.env.test',
     '.gitignore',
     'tsconfig.json',
     'AGENTS.md',
   ]) {
-    files.set(file, readFileSync(join(shared, file), 'utf8'))
+    files.set(file, readFileSync(join(salon, file), 'utf8'))
   }
 
-  const manifest = JSON.parse(readFileSync(join(shared, 'package.template.json'), 'utf8'))
-  const env = readFileSync(join(templates, mode, '.env.example'), 'utf8')
+  const manifest = JSON.parse(readFileSync(join(salon, 'package.template.json'), 'utf8'))
+  const env = readFileSync(join(salon, mode, '.env.example'), 'utf8')
   const scripts = ['describe.ts', 'openapi.ts']
 
   if (mode === 'multi') {
@@ -77,8 +82,8 @@ function readStarter(templates: string, name: string, mode: string) {
   }
 
   files.set('package.json', `${JSON.stringify({ ...manifest, name }, null, 2)}\n`)
-  files.set('biome.json', readFileSync(join(shared, 'biome.template.json'), 'utf8'))
-  files.set('README.md', readFileSync(join(templates, mode, 'README.md'), 'utf8'))
+  files.set('biome.json', readFileSync(join(salon, 'biome.template.json'), 'utf8'))
+  files.set('README.md', readFileSync(join(salon, mode, 'README.md'), 'utf8'))
   files.set('.env.example', env)
   files.set('.env', env)
 
@@ -127,7 +132,7 @@ try {
   const mode = option ? 'multi' : 'solo'
   const checkout = realpathSync(resolve(import.meta.dir, '../..'))
   const parent = findExistingParent(path, checkout)
-  const files = readStarter(join(checkout, 'templates'), basename(path), mode)
+  const files = readStarter(join(checkout, 'examples/salon'), basename(path), mode)
 
   writeStarter(path, parent, files)
 

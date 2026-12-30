@@ -59,17 +59,17 @@ test('new leaves existing directories and dangling symlinks untouched', () => {
   expect(readdirSync(directory).sort()).toEqual(['link', 'salon'])
 })
 
-test('new refuses destinations inside the checkout and its templates even through a symlink', () => {
+test('new refuses destinations inside the checkout and its salon example even through a symlink', () => {
   const checkout = join(directory, 'framework')
   const link = join(directory, 'source')
 
-  for (const file of ['package.json', 'scripts/application/new.ts', 'templates']) {
+  for (const file of ['package.json', 'scripts/application/new.ts', 'examples/salon']) {
     cpSync(join(import.meta.dir, '../..', file), join(checkout, file), { recursive: true })
   }
 
   symlinkSync(checkout, link)
 
-  for (const path of ['salon', join(link, 'nested', 'salon'), join(link, 'templates', 'nested', 'salon')]) {
+  for (const path of ['salon', join(link, 'nested', 'salon'), join(link, 'examples/salon', 'nested', 'salon')]) {
     const result = Bun.spawnSync([process.execPath, 'run', 'new', path], { cwd: checkout })
 
     expect(result.exitCode).toBe(1)
@@ -99,8 +99,14 @@ test('new creates only the standalone Solo starter and prints the next commands'
     'package.json',
     'scripts/describe.ts',
     'scripts/openapi.ts',
+    'src/actions/availability.ts',
     'src/app.ts',
+    'src/collections/bookings.ts',
+    'src/collections/services.ts',
     'src/collections/stylists.ts',
+    'src/controllers/booking.ts',
+    'src/models/booking.ts',
+    'tests/collections/bookings.test.ts',
     'tests/collections/stylists.test.ts',
     'tests/setup.ts',
     'tsconfig.json',
@@ -161,6 +167,7 @@ test('tenant:list prints one JSON document when the app initializes configuratio
   expect(generated.exitCode, generated.stderr.toString()).toBe(0)
   mkdirSync(join(target, 'node_modules'))
   symlinkSync(join(import.meta.dir, '../..'), join(target, 'node_modules/seemsfine'), 'dir')
+  symlinkSync(join(import.meta.dir, '../../node_modules/zod'), join(target, 'node_modules/zod'), 'dir')
   appendFileSync(
     join(target, 'src/app.ts'),
     "\nimport { initializeConfig } from 'seemsfine/services'\ninitializeConfig()\n",

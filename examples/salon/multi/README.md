@@ -1,4 +1,4 @@
-# Run the Multi stylists API
+# Run the Multi salon API
 
 To run `bun install`, you need Bun and Git with read access to `sp4rks/seemsfine` over HTTPS. Bun fetches the revision pinned in `package.json`. Commit the resulting `bun.lock`.
 
@@ -33,6 +33,23 @@ curl --resolve blue.seemsfine.localhost:3000:127.0.0.1 \
 
 The final response lists Alex in Blue’s `data` array.
 
+## Book an appointment
+
+Create a service on the same host. Copy Alex’s `data.id` and the service’s `data.id` into the two variables below.
+
+```sh
+curl --resolve blue.seemsfine.localhost:3000:127.0.0.1 --json '{"name":"Cut"}' http://blue.seemsfine.localhost:3000/services
+stylist='REPLACE_WITH_STYLIST_ID'
+service='REPLACE_WITH_SERVICE_ID'
+slot='2030-01-07T10:00:00Z'
+curl --resolve blue.seemsfine.localhost:3000:127.0.0.1 "http://blue.seemsfine.localhost:3000/availability?stylistId=$stylist&startsAt=$slot"
+curl --resolve blue.seemsfine.localhost:3000:127.0.0.1 \
+  --json "{\"stylistId\":\"$stylist\",\"serviceId\":\"$service\",\"startsAt\":\"$slot\"}" \
+  http://blue.seemsfine.localhost:3000/bookings
+```
+
+Appointments last one hour and start on the hour in UTC. Run the availability request again to see `available: false`. A second booking for Alex at that time returns `409`. To free the slot, send `PATCH /bookings/{id}` with `{"status":"cancelled"}` using the booking’s `data.id`.
+
 ## Discover the API
 
 From the app root, print the application description or the OpenAPI document.
@@ -48,4 +65,4 @@ OpenAPI and MCP are enabled by default. Read the [OpenAPI document](http://docs.
 
 ## Develop and check
 
-Start with `src/collections/stylists.ts` and its registration in `src/app.ts`. Run `bun test` for isolated in-memory tests. Use `bun run typecheck` and `bun run lint` for individual checks, `bun run format` to format files and `bun run check` for the full check.
+Start with `src/app.ts` to see how the collections and availability action fit together. See `src/models/booking.ts` for slot constraints and `src/controllers/booking.ts` for allowed changes and private fields. Run `bun test` for isolated in-memory tests. Use `bun run typecheck` and `bun run lint` for individual checks, `bun run format` to format files and `bun run check` for the full check.

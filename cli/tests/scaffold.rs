@@ -22,6 +22,7 @@ fn creates_solo_relative_to_the_caller_without_loading_its_project() {
     assert_eq!(result["mode"], "solo");
     assert_eq!(result["steps"][1], "bun install");
     assert!(app.join("src/app.ts").is_file());
+    assert!(app.join("src/actions/availability.ts").is_file());
     assert!(!app.join("scripts/tenant.ts").exists());
 }
 
@@ -121,5 +122,7 @@ fn creates_multi_with_tenant_commands_when_requested() {
     assert!(out.status.success(), "{out:?}");
     let result: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(result["mode"], "multi");
-    assert!(caller.path().join("salon/scripts/tenant.ts").is_file());
+    let app = caller.path().join("salon");
+    assert!(app.join("src/actions/availability.ts").is_file());
+    assert!(app.join("scripts/tenant.ts").is_file());
 }

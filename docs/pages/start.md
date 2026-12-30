@@ -1,6 +1,6 @@
 # Start here
 
-For your own project, [create a standalone Solo or Multi app](?page=starters) with a working stylists API. To learn how the pieces fit together, follow this tutorial in a framework checkout. You’ll run Hello World, then build an Orders API from a Zod model.
+For your own project, [create a standalone Solo or Multi app](?page=starters) with the full salon booking API. To learn how the pieces fit together, follow this tutorial in a framework checkout. You’ll run Hello World, then build an Orders API from a Zod model.
 
 ## Is SeemsFine a fit?
 

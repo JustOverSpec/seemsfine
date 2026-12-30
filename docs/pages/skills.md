@@ -17,14 +17,14 @@ For an empty project, [generate a starter](?page=starters) first. For agents tha
 
 ## Check a booking rule
 
-Use the full salon in `examples/salon/app.ts` as a worked example. Unlike the stylists starter, it already includes services, bookings and availability. Try this request from the framework checkout.
+The Solo and Multi starters share the salon in `examples/salon/src/app.ts`. Try this request from the framework checkout.
 
 > Read `skills/seemsfine-collections/SKILL.md` and `skills/seemsfine-testing/SKILL.md`. Trace how the salon prevents a second active booking for one stylist at the same UTC hour, even for a different service. Show the HTTP response for the conflict and verify that cancellation frees the slot without deleting the original record.
 
 Run the existing tests from the installed checkout. They use in-process requests and need no running listener.
 
 ```bash
-bun test tests/examples/salon.test.ts
+bun test examples/salon/tests tests/examples/salon.test.ts
 ```
 
-Look for the tests covering double booking, cancellation and tenant isolation. The second booking should fail with `409` while the original is active. After cancellation, the same stylist can accept a new booking at that hour. The saved history stays intact.
+In a generated app, run `bun test` from the app root. Look for the tests covering double booking and cancellation. Multi also checks tenant isolation. The second booking should fail with `409` while the original is active. After cancellation, the same stylist can accept a new booking at that hour. The saved history stays intact.

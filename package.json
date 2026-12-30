@@ -13,7 +13,7 @@
     "./config": "./src/config/index.ts"
   },
   "imports": {
-    "#app": "./templates/shared/src/app.ts",
+    "#app": "./examples/salon/src/app.ts",
     "#config": "./src/config/index.ts",
     "#controllers": "./src/controllers/index.ts",
     "#datastores": "./src/datastores/index.ts",

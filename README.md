@@ -16,6 +16,8 @@ An agent-first framework for building web applications.
 
 ## Start a salon app
 
+Solo and Multi both start with the [full salon](examples/salon/src/app.ts). Create stylists and services, check availability, then [book or cancel an appointment](#a-perfectly-reasonable-way-to-build-an-app).
+
 With Bun and the [standalone `seemsfine` binary](#call-the-salon-api-from-the-command-line) on your path, choose a destination that doesn’t exist yet. The CLI resolves relative paths from your current directory. The full destination path must be valid UTF-8. Solo serves one tenant by default. For Multi, use `seemsfine new salon --multi` instead.
 
 ```sh
@@ -23,7 +25,7 @@ seemsfine new salon
 cd salon
 ```
 
-The CLI creates the app offline using the generator and templates bundled with that binary version. You don’t need a framework checkout or Rust to create or run the app.
+The CLI creates the app offline using the generator and salon files bundled with that binary version. You don’t need a framework checkout or Rust to create or run the app.
 
 **From a framework checkout**, you can use Bun directly. Run these commands from the repository root with a new destination outside the checkout. For Multi, use `bun run new ../salon --multi` instead.
 
@@ -137,9 +139,9 @@ Imagine starting with this.
 
 That's a much more interesting prompt than the forty-seven paragraphs of infrastructure decisions that usually follow it.
 
-The [salon app](examples/salon/app.ts) brings stylists, services and bookings together. The smaller [single-chair example](examples/09-actions.ts) focuses on one availability action.
+The [salon starter](examples/salon/src/app.ts) brings stylists, services and bookings together. The smaller [single-chair example](examples/09-actions.ts) focuses on one availability action.
 
-The salon app binds to loopback and uses one-hour slots starting on the hour in UTC. From the repository root, start it in Solo mode with MCP off and a fresh in-memory SQLite database.
+Appointments last one hour and start on the hour in UTC. The [checkout launcher](examples/salon/app.ts) binds to loopback. From the repository root, start it in Solo mode with MCP off and a fresh in-memory SQLite database.
 
 ```sh
 FINE_DEPLOYMENT_MODE=SOLO FINE_MCP_ENABLED=false FINE_SQLITE_PATH=:memory: bun examples/salon/app.ts
@@ -154,10 +156,10 @@ Try your first booking at `http://127.0.0.1:3000`. Send JSON bodies with `Conten
 | Book it | `POST /bookings` with `{"stylistId":"{stylistId}","serviceId":"{serviceId}","startsAt":"2030-01-07T10:00:00Z"}`. Repeat while booked to see `409`. |
 | Free the slot | `PATCH /bookings/{id}` with `{"status":"cancelled"}`. Check availability again, then repeat the booking POST to verify the slot is free. |
 
-Run the [salon tests](tests/examples/salon.test.ts) independently. They make in-process requests, so the server can be stopped.
+The [starter tests](examples/salon/tests/) make in-process requests. Run them with the [framework checks for Multi and local startup](tests/examples/salon.test.ts) from the repository root, even with the server stopped.
 
 ```sh
-bun test tests/examples/salon.test.ts
+bun test examples/salon/tests tests/examples/salon.test.ts
 ```
 
 ## One booking. One HTTP API.

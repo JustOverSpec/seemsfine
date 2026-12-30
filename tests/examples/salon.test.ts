@@ -1,28 +1,47 @@
-import { test } from 'bun:test'
+import { expect, test } from 'bun:test'
 
+import { setup } from '../../examples/salon/tests/setup.ts'
 import { runScript } from '../run-script.ts'
 
-/** Each scenario gets fresh server settings and its own disposable database. */
-function scenario(name: keyof typeof import('./salon.ts'), mode: 'SOLO' | 'MULTI' = 'SOLO') {
-  runScript(
-    `import app from './examples/salon/app.ts'
-     import { ${name} } from './tests/examples/salon.ts'
-     try { await ${name}(app) } finally { await app.close() }`,
-    {
-      FINE_DEPLOYMENT_MODE: mode,
-      FINE_DEPLOYMENT_DOMAIN: 'example.com',
-      FINE_SQLITE_PATH: ':memory:',
-      FINE_MCP_ENABLED: 'false',
-    },
-  )
-}
+test('setup refuses a configured SQLite file even after the environment changes', async () => {
+  const path = `.runtime/${crypto.randomUUID()}.sqlite`
 
-test('salons manage stylists and services', () => scenario('catalog'))
-test('salons can only read and cancel their own bookings', () => scenario('isolation', 'MULTI'))
-test('internal references stay private and server controlled', () => scenario('privacy'))
-test('booking reserves only the chosen stylist and hour', () => scenario('availability'))
-test('changing service cannot double book a stylist', () => scenario('conflict'))
-test('cancellation preserves history and frees the slot', () => scenario('cancel'))
-test('customers may only book and then cancel', () => scenario('transitions'))
-test('availability and booking accept only UTC hours', () => scenario('grid'))
-test('the local server listens on loopback', () => scenario('local'))
+  runScript(
+    `
+      import assert from 'node:assert/strict'
+      import { initializeConfig } from 'seemsfine/services'
+      import { setup } from './examples/salon/tests/setup.ts'
+
+      initializeConfig()
+      process.env.FINE_SQLITE_PATH = ':memory:'
+      await assert.rejects(setup(), /FINE_SQLITE_PATH=:memory:/)
+    `,
+    { FINE_SQLITE_PATH: path },
+  )
+  expect(await Bun.file(path).exists()).toBe(false)
+})
+
+test('setup rejects overlapping calls so tests cannot share a database', async () => {
+  const first = setup()
+
+  await expect(setup()).rejects.toThrow('serial')
+  await first
+})
+
+test('the standalone starter tests run on a registered Multi tenant', () => {
+  const result = Bun.spawnSync([process.execPath, 'test'], {
+    cwd: `${import.meta.dir}/../../examples/salon`,
+    env: { FINE_DEPLOYMENT_MODE: 'MULTI', FINE_DEPLOYMENT_DOMAIN: 'salon.example' },
+  })
+
+  expect(result.exitCode, result.stderr.toString()).toBe(0)
+})
+
+test('the checkout demo stays on loopback even with shared deployment settings', () => {
+  runScript(
+    `import assert from 'node:assert/strict'
+     import app from './examples/salon/app.ts'
+     try { assert.equal(app.hostname, '127.0.0.1') } finally { await app.close() }`,
+    { FINE_SERVER_LISTEN_IP: '0.0.0.0', FINE_SQLITE_PATH: ':memory:' },
+  )
+})

@@ -34,7 +34,8 @@ test('describe prints the Solo application without opening SQLite', () => {
   expect(result.stdout).toStartWith('{\n  "')
   expect(JSON.parse(result.stdout)).toMatchObject({
     deploymentMode: 'SOLO',
-    collections: [{ path: '/stylists' }],
+    collections: [{ path: '/stylists' }, { path: '/services' }, { path: '/bookings' }],
+    actions: [{ path: '/availability' }],
   })
 })
 

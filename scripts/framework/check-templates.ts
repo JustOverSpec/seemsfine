@@ -64,12 +64,25 @@ try {
     const description = json('describe')
 
     assert(description?.deploymentMode === mode.toUpperCase(), `Expected deploymentMode ${mode.toUpperCase()}`)
-    assert(description.collections?.[0]?.path === '/stylists', 'Expected /stylists in collections')
+
+    for (const path of ['/stylists', '/services', '/bookings']) {
+      assert(
+        description.collections.some((collection: { path: string }) => collection.path === path),
+        `Expected ${path}`,
+      )
+    }
+    assert(
+      description.actions.some((action: { path: string }) => action.path === '/availability'),
+      'Expected /availability',
+    )
 
     const document = json('openapi')
 
     assert(document?.openapi === '3.1.0', 'Expected openapi 3.1.0')
-    assert(document.paths?.['/stylists']?.get, 'Expected GET /stylists in OpenAPI paths')
+
+    for (const path of ['/stylists', '/services', '/bookings', '/availability']) {
+      assert(document.paths?.[path]?.get, `Expected GET ${path} in OpenAPI paths`)
+    }
 
     if (mode === 'multi') {
       const domain = 'blue.seemsfine.localhost'
