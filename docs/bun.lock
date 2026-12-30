@@ -6,7 +6,7 @@
       "name": "seemsfine-docs",
       "dependencies": {
         "@scalar/api-reference-react": "0.9.107",
-        "@sparks/studiov2": "file:vendor/sparks-studiov2-0.1.0-240c0f3.tgz",
+        "@sparks/studiov2": "file:vendor/sparks-studiov2-0.2.0.tgz",
         "react": "19",
         "react-dom": "19",
         "zod": "4.6.7",
@@ -246,7 +246,7 @@
 
     "@shikijs/vscode-textmate": ["@shikijs/vscode-textmate@10.1.0", "", {}, "sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ=="],
 
-    "@sparks/studiov2": ["@sparks/studiov2@vendor/sparks-studiov2-0.1.0-240c0f3.tgz", { "dependencies": { "@ark-ui/react": "^5.40.3" }, "peerDependencies": { "react": "19", "react-dom": "19", "shiki": "^4.8.3" }, "optionalPeers": ["shiki"] }, "sha512-wzInF0McIZ3Kut6izcYT+n7hlvQd3MhWm1LFMDnNnvE2MSUEB/qqTlFOpwuyktAqa1DTbBpM7EFRFreorCfWwg=="],
+    "@sparks/studiov2": ["@sparks/studiov2@vendor/sparks-studiov2-0.2.0.tgz", { "dependencies": { "@ark-ui/react": "^5.40.3" }, "peerDependencies": { "react": "19", "react-dom": "19", "shiki": "^4.8.3" }, "optionalPeers": ["shiki"] }, "sha512-vgVHKbyEa4Ozf1RHjL0jI4DnSjC9+PcVrhIUKze1iKxAjIFXBmctUFeJlAvuLo0w0G+BeGqp7YsMY5B6Ld7D3g=="],
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 

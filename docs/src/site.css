@@ -1,0 +1,19 @@
+body {
+  margin: 0;
+}
+
+.sf {
+  container: sf / inline-size;
+  min-height: 100vh;
+}
+
+.sf-logo {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+  height: 44px;
+}
+
+.sf-logo svg {
+  width: clamp(121px, 18cqw, 166px);
+}

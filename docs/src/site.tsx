@@ -1,6 +1,6 @@
 import '@sparks/studiov2/styles.css'
 import '@sparks/studiov2/blueprint.css'
-import './reset.css'
+import './site.css'
 import './guide.css'
 
 import type { DocsGroup } from '@sparks/studiov2'
@@ -204,7 +204,7 @@ function Site() {
 
   return (
     <Theme mode={dark ? 'night' : 'day'}>
-      <div className="sf">
+      <div className="blueprint sf">
         <Artwork />
         <header className="sf-header">
           <a className="sf-logo" href="./" aria-label="SeemsFine home">

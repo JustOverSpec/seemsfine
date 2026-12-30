@@ -1,10 +1,11 @@
 import '@scalar/api-reference-react/style.css'
 import '@sparks/studiov2/styles.css'
 import '@sparks/studiov2/blueprint.css'
-import './reset.css'
+import './site.css'
 import './styles.css'
 import { z } from 'zod'
 
+import type { ReactNode } from 'react'
 import { ApiReferenceReact } from '@scalar/api-reference-react'
 import { Button, Notice, TextField, Theme } from '@sparks/studiov2'
 import { useEffect, useRef, useState } from 'react'
@@ -52,6 +53,24 @@ async function readDocument(file?: File) {
   return result.data
 }
 
+/** Follow Scalar's body class so its switch also applies the Blueprint palette to the toolbar. */
+function BrowserTheme({ children }: { children: ReactNode }) {
+  const [dark, setDark] = useState(false)
+
+  useEffect(() => {
+    // Read the active mode on mount too, since Scalar can restore a saved preference before observation starts.
+    const sync = () => setDark(document.body.classList.contains('dark-mode'))
+    const observer = new MutationObserver(sync)
+
+    observer.observe(document.body, { attributeFilter: ['class'] })
+    sync()
+
+    return () => observer.disconnect()
+  }, [])
+
+  return <Theme mode={dark ? 'night' : 'day'}>{children}</Theme>
+}
+
 /** Keep file selection and recovery available even when the initial document fails to load. */
 function ApiBrowser() {
   const settings = useRef<HTMLDialogElement>(null)
@@ -83,8 +102,8 @@ function ApiBrowser() {
   }, [source])
 
   return (
-    <Theme>
-      <div className="sf">
+    <BrowserTheme>
+      <div className="blueprint sf">
         <Artwork />
         <header className="browser-header">
           <a className="sf-logo" href="./" aria-label="SeemsFine home">
@@ -177,7 +196,7 @@ function ApiBrowser() {
           </p>
         )}
       </div>
-    </Theme>
+    </BrowserTheme>
   )
 }
 

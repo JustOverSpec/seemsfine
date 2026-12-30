@@ -1,4 +1,4 @@
-// Share the Blueprint paths from Studio between the logo and the exploded drawing.
+// Share the Blueprint paths between the logo and the exploded drawing.
 export function Artwork() {
   return (
     <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute', color: 'var(--lv-accent)' }}>
