@@ -1,6 +1,6 @@
 # Start here
 
-Run a local Hono server, then turn a Zod model into an Orders API with validation, SQLite storage and a description your tools can read.
+For your own project, [create a standalone Solo or Multi app](?page=starters) with a working stylists API. To learn how the pieces fit together, follow this tutorial in a framework checkout. You’ll run Hello World, then build an Orders API from a Zod model.
 
 ## Is SeemsFine a fit?
 
@@ -8,7 +8,7 @@ Use SeemsFine when several clients need to agree on the same records. A print sh
 
 SeemsFine is in development. This guide covers the [integrated revision and public API](?page=packages). It runs on Bun with SQLite. Start in Solo for one owner. Choose [Multi](?page=multi) when each customer needs a separate data scope selected by hostname.
 
-> **Keep the examples local.** Anyone who can reach the generated routes can read and change records. The OpenAPI document and Multi management endpoints are public too. You own authentication, authorization, password hashing, sessions and CSRF protection. Read [Before you deploy](?page=deployment) before exposing a listener.
+> **Keep the examples local.** Anyone who can reach the generated routes can read and change records. Actions, [MCP tools](?page=mcp), the OpenAPI document and Multi management endpoints are public too. You own authentication, authorization, password hashing, sessions and CSRF protection. Read [Before you deploy](?page=deployment) before exposing a listener.
 
 ## Install from a clean checkout
 
@@ -48,6 +48,8 @@ Expect `200 OK`, an `X-Request-Id` header and `Hello World!`. The first terminal
 3. [Keep orders across restarts](?page=persistence) and [try the API browser](?page=api-browser).
 4. [Add business rules](?page=business-rules) and [link records](?page=relationships) as the shop grows.
 
+Working with an agent? [Choose a coding skill](?page=skills) or [call a running API from the CLI](?page=cli).
+
 Already building? Look up [HTTP operations](?page=http), [queries](?page=queries), [environment variables](?page=configuration) or [package exports](?page=packages). For the bigger picture, follow [a request through the server](?page=lifecycle) or check the [glossary](?page=glossary).
 
 ## Find a runnable example
@@ -64,3 +66,5 @@ Open the numbered files under `examples/` in the checkout. Each one demonstrates
 | `06-data-models.ts` | Parsing an order and preserving spaces in its reference |
 | `07-model-persistence.ts` | Creating and patching an order in memory before serving requests |
 | `08-openapi.ts` | Writing an OpenAPI document to standard output without opening SQLite |
+| `09-actions.ts` | Checking one salon chair’s availability with a registered [action](?page=actions) |
+| `salon/app.ts` | Booking a stylist, rejecting conflicts and canceling appointments in the [full salon example](?page=skills) |

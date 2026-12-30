@@ -39,6 +39,10 @@ The repository’s `.env.example` requests startup output and pretty logs. Copyi
 | --- | --- | --- |
 | `FINE_DEPLOYMENT_MODE` · `deploymentMode` | string · `SOLO` | `SOLO` uses one owner. `MULTI` selects a registered owner by hostname and enables management routes. |
 | `FINE_DEPLOYMENT_DOMAIN` · `deploymentDomain` | string · `seemsfine.localhost` | Valid domain without scheme, path or port. Lowercased during parsing. Supplies the base for [Multi hosts](?page=tenants). |
+| `FINE_OPENAPI_ENABLED` · `openApiEnabled` | boolean · `true` | Exactly `true` or `false`. Generate and serve [OpenAPI](?page=openapi) at `/openapi.json`. |
+| `FINE_MCP_ENABLED` · `mcpEnabled` | boolean · `true` | Exactly `true` or `false`. Serve [MCP tools](?page=mcp) over HTTP at `/mcp`. |
+
+These settings are independent. Disabling either leaves collection and action routes active. Restart the process after changing them.
 
 ## Database
 

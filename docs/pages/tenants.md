@@ -4,9 +4,9 @@ Find the host that serves each route and the requirements for creating, renaming
 
 ## Solo and Multi
 
-> **A hostname selects data. It does not identify a caller.** Protect registration, documentation and application routes outside FineServer. Block traffic that can bypass your gateway. Application middleware runs too late to secure the built-in management and documentation handlers.
+> **A hostname selects data. It does not identify a caller.** Protect registration, documentation and application routes outside FineServer. Block traffic that can bypass your gateway. Application middleware runs too late to secure the built-in management, MCP and documentation handlers.
 
-`FINE_DEPLOYMENT_MODE=SOLO` is the default. It accepts any hostname, uses one Solo owner and leaves `c.var.tenant` undefined. There are no built-in tenant management routes. The built-in [OpenAPI document](?page=openapi) is on the application host.
+`FINE_DEPLOYMENT_MODE=SOLO` is the default. It accepts any hostname, uses one Solo owner and leaves `c.var.tenant` undefined. There are no built-in tenant management routes. The built-in [OpenAPI document](?page=openapi) and [MCP endpoint](?page=mcp) use the application host by default.
 
 `FINE_DEPLOYMENT_MODE=MULTI` enables the registry and requires a registered hostname for application requests. Choose a base using [FINE_DEPLOYMENT_DOMAIN](?page=configuration). The example below uses `example.com`. The default is `seemsfine.localhost`.
 
@@ -20,11 +20,12 @@ Find the host that serves each route and the requirements for creating, renaming
 | `blue.example.com` | `PATCH /tenant` | 200 with the updated registration |
 | `blue.example.com` | `DELETE /tenant` | 204 with no body if Blue owns no records |
 | `blue.example.com` | Application routes | Results scoped to Blue on registered collection routes |
+| `blue.example.com` | `POST /mcp` | MCP discovery and tool calls for Blue when enabled |
 | `docs.example.com` | `GET /openapi.json` | 200 with the document if enabled |
 
 GET routes also support HEAD without a body. The management operations follow the [collection HTTP contract](?page=http) and [query rules](?page=queries). Use `/tenant` on the tenant host instead of appending a registration ID to `/tenants`.
 
-The deployment host cannot reach application routes. Management paths on the wrong host or with an unsupported method return 404. The base domain, nested labels, unknown registrations and other requests to the docs host return 404. The collection name `tenants` is reserved in both modes. Multi also reserves the collection paths `/tenant` and `/tenants`.
+The deployment host cannot reach application routes. Management paths on the wrong host or with an unsupported method return 404. The base domain, nested labels, unknown registrations and other requests to the docs host return 404. The collection name `tenants` is reserved in both modes. Multi also reserves the collection and action paths `/tenant` and `/tenants`.
 
 ## Registration fields
 

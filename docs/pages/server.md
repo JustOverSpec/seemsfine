@@ -6,12 +6,9 @@ Register routes on a Hono application, prepare its database and use the same req
 
 `new FineServer(options?)` from `seemsfine` extends `Hono<ServerEnv>`. It passes Hono constructor options through, including `strict`, `router` and `getPath`. Leave path handling at its defaults to match generated URLs. Construction installs built-in handlers but reads no settings and opens no database.
 
-| Option | Default | Effect |
-| --- | --- | --- |
-| `datastore?: Datastore` | Open configured SQLite | Supply an existing connection. You own it on success, failure and shutdown. |
-| `openApi?: boolean` | `true` | Generate and serve [OpenAPI](?page=openapi). False frees the path and defers schema generation. |
+By default, the server opens configured SQLite storage. Pass `{ datastore }` to supply an existing [Datastore](?page=datastores). You own that connection on success, failure and shutdown. Configure OpenAPI and MCP independently through [environment variables](?page=configuration).
 
-> **Access is public.** Keep development servers on loopback. Before exposing the application, [protect every host](?page=deployment). Application middleware cannot guard built-in documentation or tenant management.
+> **Access is public.** Keep development servers on loopback. Before exposing the application, [protect every host](?page=deployment). Application middleware cannot guard built-in documentation, MCP or tenant management.
 
 This complete script runs a request without listening on a port. Run it with `FINE_SQLITE_PATH=:memory: bun probe.ts` in the repository root in Solo mode.
 
@@ -20,7 +17,7 @@ import { Collection, FineServer } from 'seemsfine'
 import { NamedResource } from 'seemsfine/models'
 import { config, datastore, log } from 'seemsfine/services'
 
-const app = new FineServer({ openApi: false })
+const app = new FineServer()
 
 app.register(new Collection({ name: 'orders', schema: NamedResource }))
 await app.open()
@@ -40,9 +37,13 @@ Expect status 200 and an empty `data` array. For a listening application, see [B
 
 ## Register routes
 
-`app.register(collection: Collection): void` adds [collection operations](?page=http) immediately, in Hono registration order. Call `app.use(path, handler)` before registration to wrap the matching routes. Add custom handlers with `app.get`, `app.post` and the other Hono methods. Finish defining routes before opening or dispatching the first request.
+`app.register(collection: Collection, options?: RegistrationOptions): void` adds [collection operations](?page=http) in Hono registration order. The optional settings select [MCP tools](?page=mcp). Use [app.action()](?page=actions) for a named operation with its own input and output.
 
-Duplicate names, the name `tenants` and overlapping paths with existing GET routes raise `TypeError`. For example, `/orders/recent` overlaps `/orders/:id`. Registration checks both collection and item paths. It cannot detect every custom route conflict, including handlers added later. Registration during startup, while open or while closing throws an error.
+Call `app.use(path, handler)` before registration to wrap the matching routes. Add custom handlers with `app.get`, `app.post` and the other Hono methods. Finish defining routes before opening or dispatching the first request.
+
+Duplicate collection names, the collection name `tenants` and overlapping paths on the same method raise `TypeError`. For example, `GET /orders/recent` overlaps `GET /orders/:id`. Registration checks collection and item paths against existing routes. Check custom routes added later yourself.
+
+When MCP is enabled, `/mcp` is reserved for the built-in handler. Multi also reserves `/tenant` and `/tenants` for management. Registration during startup, while open or while closing throws an error.
 
 `await app.describe(): ApplicationDescription` checks the registrations and returns a detached [snapshot](?page=openapi). It works before opening a connection.
 
@@ -53,7 +54,7 @@ Duplicate names, the name `tenants` and overlapping paths with existing GET rout
 1. Initialize settings, check reserved paths and load the logger.
 2. Use the supplied datastore or open configured storage.
 3. Check declarations and relationships. Install unique rules, then relationship rules.
-4. Prepare the default API document and publish the connection.
+4. Prepare [OpenAPI](?page=openapi) and MCP as enabled, then publish the connection.
 
 An initialization failure rejects `open()`, releases the reservation and closes server-owned storage. Fix the cause before retrying. Successful earlier constraint installations can persist even if a later step fails.
 

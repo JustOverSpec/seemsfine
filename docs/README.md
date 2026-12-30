@@ -11,11 +11,16 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Open the local URL printed by Vite, normally `http://localhost:5173/`. Choose **Get started** to build the Orders API. Add any of these paths to the site URL to open a specific view.
+Open the local URL printed by Vite, normally `http://localhost:5173/`. Choose **Get started** to create a standalone app or follow the Orders tutorial. Add any of these paths to the site URL to open a specific view.
 
 | Path | What you can do |
 | --- | --- |
-| `?page=start` | Install SeemsFine and run the first application. |
+| `?page=start` | Run Hello World in a framework checkout and follow the Orders tutorial. |
+| `?page=starters` | Generate and check a standalone Solo or Multi app. |
+| `?page=skills` | Choose a coding agent skill and verify the salon example. |
+| `?page=actions` | Register a named HTTP operation. |
+| `?page=mcp` | Choose and call MCP tools. |
+| `?page=cli` | Discover and call the single-chair salon API with the Rust CLI. |
 | `?page=packages` | Look up the documented revision and every public package export. |
 | `?page=api` | Compare Orders requests and responses, then download the OpenAPI document. |
 | `?page=api-browser` | Run Orders and the browser together and verify real requests. |

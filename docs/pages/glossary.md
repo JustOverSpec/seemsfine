@@ -6,11 +6,12 @@ Use these terms to tell a declaration from a saved value, a request from a contr
 
 | Term | Meaning |
 | --- | --- |
-| [FineServer](?page=server) | A Hono application that wires shared services, middleware and collection routes. |
+| [FineServer](?page=server) | A Hono application that wires shared services, middleware, collections and actions. |
 | [Resource](?page=models) | A Zod schema for a kind of stored data. `Resource` supplies the base fields. |
 | Model | The schema used for a collection. `Order` is a model, and `typeof Order` is its schema type. |
 | Record | One stored instance of a resource, identified by its ID within a collection and owner. |
 | [Collection](?page=collections) | The declaration connecting a model, name, path, controller and any links. |
+| [Action](?page=actions) | A named HTTP operation with a handler and declared input and output schemas. |
 | [Controller](?page=controllers) | The shared instance that handles operations on a collection. Its direct results may include private fields. |
 | Refinement | A pure Zod check that accepts or rejects a value without changing it. |
 | Constraint | A storage rule, such as requiring unique references across an owner’s orders. |
@@ -26,7 +27,8 @@ Use these terms to tell a declaration from a saved value, a request from a contr
 | Visible | Eligible for registered output. A field can be writable and hidden at the same time. |
 | [Fieldset](?page=queries) | The selected top-level fields on a GET, for example `fields=name,total`. |
 | [Inclusion](?page=relationships) | An inline expansion of a parent or reference using its alias, such as `include=artist`. |
-| [Application description](?page=openapi) | A detached snapshot of registered collection metadata used to build the OpenAPI document. |
+| [Application description](?page=openapi) | A detached snapshot of collection and action metadata used for OpenAPI and MCP. |
+| [MCP tool](?page=mcp) | A collection operation or action exposed through the Model Context Protocol at `/mcp`. |
 
 ## Ownership and storage
 

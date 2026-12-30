@@ -15,6 +15,11 @@ const articles = import.meta.glob<Article>('../pages/*.md', { eager: true, impor
 const navigation = {
   Tutorials: ['start', 'orders', 'testing'],
   'How-to guides': [
+    'starters',
+    'skills',
+    'actions',
+    'mcp',
+    'cli',
     'persistence',
     'business-rules',
     'relationships',

@@ -31,11 +31,12 @@ The HTTP completion log is at `info`. For an exception, look for a separate warn
 | Status | Likely cause | What to try |
 | --- | --- | --- |
 | `400` | A malformed JSON body | Check quoting. Send a JSON object, with double quotes around keys. |
+| `403` on `/mcp` | A mismatched origin or copied Hono route | Check the exact URL origin and [how the MCP endpoint is served](?page=mcp). |
 | `403` on inclusion | A copied Hono route, replaced tenant or rejected target GET | Serve through `FineServer`, leave `c.var.tenant` intact and test the target directly with the same credentials. |
 | `404` | Wrong method, host, path, owner, ancestor or ID | Compare the [host matrix](?page=tenants) and [operations](?page=http). DELETE needs explicit opt-in. |
 | `409` | Duplicate key, stale write, dependent records or a nonempty tenant | Read the error title and current record. Resolve the conflict before retrying. A disabled record can still own a unique key. |
 | `422` | Invalid input, inaccessible field or malformed selector | Check `errors[0].detail`. Send numbers as numbers, omit server fields and [check the query](?page=queries). |
-| `500` | Application or storage failure | Inspect the original exception in restricted logs. The public response hides internal details. |
+| `500` | Application or storage failure | Check [action output](?page=actions) and inspect the original exception in restricted logs. The public response hides internal details. |
 | `503` or process exit | Server unavailable or datastore connection failure | Check startup, shutdown, database permissions and `FINE_DATASTORE_CONNECTION_ERROR_ACTION`. Restore access before restarting. |
 
 If a client timed out, the write may have committed. Look up the order by its unique reference before resubmitting. If another request changed it, reread the latest record and apply only the changes you still intend.

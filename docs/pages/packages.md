@@ -1,10 +1,10 @@
 # Public package index
 
-Find an import, its contract and a working example. This reference covers SeemsFine revision `581498e9ce2cb18a119f7fc8a6b513990d32e428`.
+Find an import, its contract and a working example. This reference covers SeemsFine revision `7474f67e22811d781dd0d00611f879fd17fbcce8`.
 
 ## Choose an entry point
 
-SeemsFine is a private Bun package. Work inside the [installed checkout](?page=start) so Bun can resolve its own package name. Use the eight entry points below. Paths starting with `#` are internal.
+SeemsFine is a private Bun package. Use the [installed checkout](?page=start) or a [generated app](?page=starters) with its dependencies installed. Use the eight entry points below. Framework imports starting with `#` are internal. Generated apps define their own aliases, including `#app`.
 
 A schema also exports the TypeScript type of its parsed value under the same name. For instance, `Resource` is both a Zod schema and the record type. Use `typeof Resource` or `ResourceModel` for the schema type.
 
@@ -14,7 +14,9 @@ A schema also exports the TypeScript type of its parsed value under the same nam
 | --- | --- |
 | `FineServer` | [Registration, Hono, startup and shutdown](?page=server) |
 | `Collection`, `CollectionOptions` | [Generated routes and relationships](?page=collections) |
-| `ApplicationDescription`, `CollectionDescription` | [Application snapshots and OpenAPI](?page=openapi) |
+| `Action` | [Named HTTP operations](?page=actions) |
+| `RegistrationOptions` | [Select MCP tools for a collection](?page=mcp) |
+| `ApplicationDescription`, `CollectionDescription`, `ActionDescription` | [Application snapshots and OpenAPI](?page=openapi) |
 | `ResourceModel` | [Base schema type](?page=models) |
 | `RequestContext`, `RequestVariables`, `ServerEnv` | [Handler and middleware types](?page=middleware) |
 | `parseJson` | [Parse and validate a request](?page=errors) |

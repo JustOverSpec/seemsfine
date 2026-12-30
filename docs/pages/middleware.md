@@ -17,7 +17,7 @@ Read the request ID, measure elapsed time and find the data owner inside a Hono 
 
 ## Middleware order
 
-FineServer checks readiness and binds storage before installing request context and logging. It then serves the built-in document, resolves Multi hostnames and handles management routes before application middleware. An unready server returns 503 without a framework request ID.
+FineServer checks readiness and binds storage before installing request context and logging. It then serves the built-in document, resolves Multi hostnames, handles management routes and checks [MCP](?page=mcp) before application middleware. Tool calls re-enter the target route through `app.request()` and run its middleware. An unready server returns 503 without a framework request ID.
 
 > **Protect built-in routes at the gateway.** An `app.use()` added to FineServer cannot guard these earlier handlers. [Review deployment access](?page=deployment) before accepting traffic.
 

@@ -6,9 +6,11 @@ A print order crosses two boundaries. The server checks the application before i
 
 Calling `new FineServer()` wires the built-in handlers. `app.register(orders)` puts the standard routes at that position in Hono’s route order. The collection has already built one controller instance that all its requests share.
 
-![Opening the server loads settings, logging and storage, validates links, installs constraints and optionally builds OpenAPI before publishing the connection.](./diagrams/startup.svg)
+![Opening the server loads settings, logging and storage, validates links, installs constraints and prepares enabled OpenAPI and MCP services before publishing the connection.](./diagrams/startup.svg)
 
 That order matters. A client cannot slip an order into storage before the unique reference rule exists. Broken links or a schema that cannot be documented can stop startup. A failed opening releases a server-owned connection. It does not roll back every earlier change to a database.
+
+Both [OpenAPI](?page=openapi) and [MCP](?page=mcp) use a snapshot of the registered collections and actions. Disabling just one still leaves the other using that snapshot at startup.
 
 An offline [description](?page=openapi) resolves declarations without opening SQLite. It can catch an invalid relationship, but it cannot tell you whether two existing orders already share the same reference.
 
