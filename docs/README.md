@@ -47,6 +47,6 @@ The browser fetches the adjacent document on each fresh load. **Open file** repl
 
 Edit the Markdown in [pages](pages/). Give each article one title, a short lead and level-two section headings. Keep section names stable for incoming links. Use fenced code blocks with a language and optional filename, such as `ts order.ts`. Add new pages to `navigation` in [site.tsx](src/site.tsx) and to [llms.txt](public/llms.txt).
 
-Vite runs under Bun so the build can render Markdown and prepare syntax tokens with Studio’s Shiki helper. The versioned Studio package in `vendor/` supplies components, styles and fonts. The Blueprint artwork and theme live in `src/`.
+Vite runs under Bun so the build can render Markdown and prepare syntax tokens with Studio’s Shiki helper. The Studio package in `vendor/` comes from commit `240c0f3c6ee4b752cb1b9d09634cf3cb11869de5` and supplies the components, fonts and shared Blueprint theme. The artwork lives in `src/Artwork.tsx`.
 
 Run `bun run check` from `docs/` to check types, formatting, the production build, rendered links, navigation, downloads and real Scalar requests against temporary loopback servers. Install Chromium with `bunx playwright install chromium` or set `CHROME_BIN` to a local Chrome executable.

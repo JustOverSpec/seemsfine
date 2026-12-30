@@ -1,5 +1,6 @@
 import '@sparks/studiov2/styles.css'
-import './blueprint.css'
+import '@sparks/studiov2/blueprint.css'
+import './reset.css'
 import './guide.css'
 
 import type { DocsGroup } from '@sparks/studiov2'

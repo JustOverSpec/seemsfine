@@ -1,6 +1,7 @@
 import '@scalar/api-reference-react/style.css'
 import '@sparks/studiov2/styles.css'
-import './blueprint.css'
+import '@sparks/studiov2/blueprint.css'
+import './reset.css'
 import './styles.css'
 import { z } from 'zod'
 

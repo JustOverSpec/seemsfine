@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@scalar/api-reference-react": "0.9.107",
-    "@sparks/studiov2": "file:vendor/sparks-studiov2-0.1.0.tgz",
+    "@sparks/studiov2": "file:vendor/sparks-studiov2-0.1.0-240c0f3.tgz",
     "react": "19",
     "react-dom": "19",
     "zod": "4.6.7"
