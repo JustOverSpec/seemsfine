@@ -137,7 +137,17 @@ test('new --multi selects Multi settings and instructions for a nested destinati
   const result = scaffold(path, '--multi')
 
   expect(result.exitCode).toBe(0)
-  expect(JSON.parse(result.stdout.toString()).mode).toBe('multi')
+  expect(JSON.parse(result.stdout.toString())).toEqual({
+    path,
+    mode: 'multi',
+    steps: [
+      `cd "${path}"`,
+      'bun install',
+      'bun test',
+      'bun run tenant:create "Blue" blue.seemsfine.localhost',
+      'bun run dev',
+    ],
+  })
   const manifest = await Bun.file(join(path, 'package.json')).json()
 
   expect(manifest.name).toBe('studio')

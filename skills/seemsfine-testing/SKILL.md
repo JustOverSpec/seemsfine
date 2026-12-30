@@ -5,7 +5,9 @@ description: Test SeemsFine routes with Bun and app.request(), isolate databases
 
 # Test through the application
 
-Use the app's normal registrations with a fresh FineServer per test. Run tests serially because only one server can be active per process. Set `FINE_SQLITE_PATH=:memory:` before startup for disposable server-owned storage. If the app injects a datastore, supply an isolated test connection and close it yourself after `app.close()`.
+Use the app's normal registrations and give each test fresh storage, including Multi tenant registrations. Run tests serially because only one server can be active per process. In a generated app, call `await setup()` from `tests/setup.ts` once per test. It reuses the app, opens a fresh in-memory database and closes the app after each test.
+
+For your own setup, set `FINE_SQLITE_PATH=:memory:` before startup for server-owned storage. Await `app.close()` after every test, even on failure. If you inject a datastore, supply an isolated connection per test and close it yourself after `app.close()`.
 
 ## Verify a failed write
 

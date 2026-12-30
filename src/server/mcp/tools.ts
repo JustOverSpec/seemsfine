@@ -6,6 +6,7 @@ import type { CollectionDescription } from '#collections'
 import type { RegisteredAction } from '../action.ts'
 import type { ApplicationDescription } from '../server.ts'
 import { Page } from '#collections/list-query'
+import { filterOperators } from '#datastores/datastore'
 
 const methods = { create: 'POST', get: 'GET', list: 'GET', update: 'PATCH', delete: 'DELETE' } as const
 
@@ -47,7 +48,13 @@ function describeQuery(query: z.ZodType, collection: CollectionDescription) {
   if (properties.sort)
     properties.sort = { type: 'string', description: `Comma-separated fields, prefix - for descending: ${names}` }
   if (typeof properties.filter === 'object') {
-    properties.filter.description = `Filter by value or operator (eq, ne, gt, gte, lt, lte) on: ${names}`
+    const groups = Map.groupBy(Object.entries(collection.queryFields), ([, type]) => filterOperators(type).join(', '))
+    const rules = Array.from(
+      groups,
+      ([operators, entries]) => `${operators}: ${entries.map(([name]) => name).join(', ')}`,
+    )
+
+    properties.filter.description = `Filter by value or operator. ${rules.join('. ')}`
   }
 
   return schema

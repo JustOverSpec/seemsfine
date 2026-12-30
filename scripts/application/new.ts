@@ -136,7 +136,10 @@ try {
 
   writeStarter(path, parent, files)
 
-  const steps = [`cd ${Bun.$.escape(path)}`, 'bun install', 'bun test', 'bun run dev']
+  const steps = [`cd ${Bun.$.escape(path)}`, 'bun install', 'bun test']
+
+  if (mode === 'multi') steps.push('bun run tenant:create "Blue" blue.seemsfine.localhost')
+  steps.push('bun run dev')
 
   console.log(JSON.stringify({ path, mode, steps }, null, 2))
 } catch (error) {

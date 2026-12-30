@@ -440,7 +440,12 @@ test('delete rejects unused arguments and unsafe item IDs before a route can run
 
 test('read schemas advertise visible fields, queryable names and page limits', async () => {
   const app = server()
-  const schema = Resource.extend({ title: z.string(), password: z.string(), tags: z.array(z.string()) })
+  const schema = Resource.extend({
+    title: z.string(),
+    price: z.number(),
+    password: z.string(),
+    tags: z.array(z.string()),
+  })
 
   app.register(new Collection({ name: 'books', schema }))
   await app.open()
@@ -451,7 +456,11 @@ test('read schemas advertise visible fields, queryable names and page limits', a
     inputSchema: {
       properties: {
         fields: { items: { enum: expect.arrayContaining(['title', 'tags']) } },
-        filter: { description: expect.stringContaining('title') },
+        filter: {
+          description: expect.stringContaining(
+            'eq, ne: id, enabled, title. eq, ne, gt, gte, lt, lte: createdAt, updatedAt, price',
+          ),
+        },
         sort: { description: expect.stringContaining('title') },
         page: { properties: { number: { exclusiveMinimum: 0 }, size: { maximum: 100 } } },
       },
