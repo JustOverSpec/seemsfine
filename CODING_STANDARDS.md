@@ -101,6 +101,8 @@ Keep `verifyDispatch()` and `acceptDispatch()` for now. When designing authentic
 
 Keep authorization separate and check it after authentication. Even if the caller can access both tenants, reassigning a hostname mid-request could send the tool call to the wrong tenant.
 
+The local Bun scripts `tenant:create` and `tenant:list` use `app.request()` to call the same registered tenant management routes in-process. These calls bypass reverse proxies, gateways and network access controls. The built-in routes run before developer `app.use()` middleware. When designing authentication and future authorization, account for these calls without assuming gateway checks ran or trusting callers just because they are local.
+
 ### Deferred collection and action atomicity
 
 Defer `atomic` until an adapter supports the proposed datastore capability `transaction<T>(operation: () => Promise<T>): Promise<T>`. Default to `atomic: false` for both collections and actions. Reject unsupported opt-ins at startup.
@@ -165,6 +167,14 @@ Only one `FineServer` can be active per process. Await `app.close()` before open
 1. `await app.open()` initializes configuration, logging and storage in order. Inspect schema declarations and resolve relationships before installing datastore constraints. Cache successful schema inspection. An unregistered collection performs that check on its first direct write.
 2. By default, prepare the [application snapshot and OpenAPI document](#application-metadata-and-openapi) before publishing the connection. Publish only after startup succeeds.
 3. Withdraw the datastore when shutdown begins. Keep the connection check in `c.var.getDatastore()` so in-flight requests cannot switch servers. Close server-owned connections on failure or shutdown. Callers close connections they supply.
+
+### Test isolation
+
+Give every test fresh, isolated storage, including Multi tenant registrations. Clean up even when a test fails. Use and dispose of only test-owned resources. Verify through public requests that committed writes and tenant registrations never carry over to the next test, even after a failed test. Isolation must work without transaction rollback.
+
+Keep shared starter test setup in the application’s `tests/setup.ts`. Run tests serially because only one `FineServer` can be active per process. Require SQLite’s `:memory:` path and reject file-backed configuration before `app.open()`. Open a fresh server-owned connection for each test and await `app.close()` after each test.
+
+Require the same verified isolation before supporting any future adapter. For example, use a unique PostgreSQL schema per test with every connection scoped to it, or a unique MongoDB database per test.
 
 ### Configuration and service bindings
 

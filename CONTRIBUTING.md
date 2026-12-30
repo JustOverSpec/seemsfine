@@ -46,6 +46,15 @@ TypeScript, Biome and the Bun tests must pass. For mechanical code changes, also
 
 For documentation-only changes, follow edited links and verify the affected commands or examples.
 
+### Application templates
+
+- `bun run check:templates` creates temporary Solo and Multi apps with `bun run new`, installs their dependencies and runs each app’s `bun run check`. It exercises the offline `describe` and `openapi` commands in both apps and local `tenant:create` and `tenant:list` in Multi, then removes the temporary apps. Installation needs Git HTTPS read access to `sp4rks/seemsfine` for the pinned revision.
+- `bun run check:all` runs the framework’s `bun run check` first, then `bun run check:templates`. The documentation and CLI checks remain separate.
+
+The Biome spacing plugin (`spacing.ts`) and `check-templates.ts` belong in `scripts/framework/`. Keep `new.ts` and the scripts it ships in `scripts/application/`. The generator copies each selected script unchanged into the app’s `scripts/` directory. Use public SeemsFine exports and import the generated app through `#app`.
+
+Keep `package.template.json` and `biome.template.json` under `templates/shared/` so root checks encounter neither a nested package boundary nor a second Biome configuration. The generator writes `package.json` and `biome.json` in the app. Preserve the slash after `.git` in the dependency pin (`.git/#<commit>`) for Bun’s Git HTTPS resolver.
+
 ## Walk through the change
 
 For nontrivial changes, give one walkthrough in six parts. Group related functions by behavior.

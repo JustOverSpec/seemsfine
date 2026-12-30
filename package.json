@@ -13,6 +13,7 @@
     "./config": "./src/config/index.ts"
   },
   "imports": {
+    "#app": "./templates/shared/src/app.ts",
     "#config": "./src/config/index.ts",
     "#controllers": "./src/controllers/index.ts",
     "#datastores": "./src/datastores/index.ts",
@@ -33,10 +34,16 @@
     "#web": "./src/web/index.ts"
   },
   "scripts": {
+    "new": "bun scripts/application/new.ts",
+    "dev": "bun --watch examples/01-hello-world.ts",
     "start": "bun examples/01-hello-world.ts",
     "test": "bun test",
-    "fmt": "biome check --write .",
-    "check": "tsc --noEmit && biome check . && bun test"
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "tsc --noEmit && biome check . && bun test",
+    "check:templates": "bun scripts/framework/check-templates.ts",
+    "check:all": "bun run check && bun run check:templates"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
