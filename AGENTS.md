@@ -26,7 +26,7 @@ Use applicable skills and run the [relevant checks](CONTRIBUTING.md#run-the-chec
 
 The architect defines the agreed behavior and public contracts before assigning work. Use one `engineer` for small or tightly coupled changes. When areas have independent work, split them across two or three concurrent `engineer` agents. Give each file and its tests one owner, including files shared by examples and starters.
 
-Flag proposed contract changes to the architect immediately. Pause dependent work until the architect resolves the change and updates affected agents. The architect verifies the integrated result, arranges independent review of the whole change and handles approval and publication.
+Flag proposed contract changes to the architect immediately. Pause dependent work until the architect resolves the change and updates affected agents. The architect verifies the integrated result, arranges independent review of the whole change and follows the [pull request workflow](CONTRIBUTING.md#submit-a-pull-request) for approval and publication.
 
 ## Using the archives
 
