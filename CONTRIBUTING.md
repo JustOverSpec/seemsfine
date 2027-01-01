@@ -8,7 +8,9 @@ Read the [coding standards](CODING_STANDARDS.md) before designing, implementing 
 
 Work on a branch from `main`. Fork the repository if you don’t have write access. Keep one task per pull request (PR) and target `main`.
 
-Use a Conventional Commits title such as `fix(cli): preserve the selected tenant`. Explain the problem, what changes for users and how you [verified the change](#run-the-checks). Flag breaking changes and explain how to migrate.
+The **PR title** check expects a Conventional Commits title such as `fix(cli): preserve the selected tenant`. Start with `build`, `chore`, `ci`, `deps`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style` or `test`. Add an optional scope in parentheses and `!` for a breaking change. Follow the colon with a space and a summary.
+
+Explain the problem, what changes for users and how you [verified the change](#run-the-checks). Flag breaking changes and explain how to migrate.
 
 **Maintainers using Strict** must verify the full change, complete independent review and obtain Stephen’s explicit approval before staging. Then commit, push the branch and open the PR.
 
@@ -59,6 +61,14 @@ bun run check
 TypeScript, Biome and the Bun tests must pass. For mechanical code changes, also check that behavior stayed the same, for example by comparing generated output.
 
 For documentation-only changes, follow edited links and verify the affected commands or examples.
+
+To reproduce the GitHub Actions checks locally, keep Bun on your path and run the relevant commands.
+
+| Check | Directory | Commands |
+| --- | --- | --- |
+| Framework and starters | Repository root | `bun install --frozen-lockfile` then `bun run check:all` |
+| Rust CLI | `cli/` | `cargo fmt --check`, `cargo build --locked` then `cargo test --locked` |
+| Documentation | `docs/` | `bun install --frozen-lockfile` then `bun run check` with [Chrome or Chromium](docs/README.md#edit-and-check-the-documentation) |
 
 ### Salon starter
 
