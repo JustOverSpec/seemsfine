@@ -4,7 +4,7 @@ Start with the salon booking API, SQLite storage and isolated tests. Both modes 
 
 ## Generate the project
 
-Use Bun and a new destination. Installing the app’s dependencies requires Git with HTTPS read access to `sp4rks/seemsfine`. The starter pins a framework revision in `package.json`.
+Use Bun and a new destination. `bun install` uses Git to fetch the revision pinned in `package.json` from the public `JustOverSpec/seemsfine` repository over HTTPS. No GitHub credentials are required.
 
 If you have a [framework checkout](?page=start#install-from-a-clean-checkout), run these commands from its root. Choose a destination outside the checkout. For Multi, use `bun run new ../salon --multi` instead.
 
@@ -30,6 +30,8 @@ From the new app directory, install dependencies and check types, formatting, li
 bun install
 bun run check
 ```
+
+For an existing app, change the repository path in the `seemsfine` dependency to `JustOverSpec/seemsfine` in `package.json`, keep the `.git/#<commit>` suffix and run `bun install` to refresh `bun.lock`.
 
 Commit the resulting `bun.lock`. The generator already copied `.env.example` to `.env`. After cloning a generated app, copy it yourself if `.env` is missing.
 

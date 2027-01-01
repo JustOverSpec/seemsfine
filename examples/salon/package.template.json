@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@logtape/logtape": "*",
-    "seemsfine": "git+https://github.com/sp4rks/seemsfine.git/#8fe273975d33b7b484335f11160d8baedb3a64f1",
+    "seemsfine": "git+https://github.com/JustOverSpec/seemsfine.git/#5a76b4c3e31232170b2267c81289ead3c4009da9",
     "zod": "*"
   },
   "devDependencies": {

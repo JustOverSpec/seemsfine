@@ -1,6 +1,6 @@
 # Run the Multi salon API
 
-To run `bun install`, you need Bun and Git with read access to `sp4rks/seemsfine` over HTTPS. Bun fetches the revision pinned in `package.json`. Commit the resulting `bun.lock`.
+`bun install` uses Git to fetch the revision pinned in `package.json` from the public `JustOverSpec/seemsfine` repository over HTTPS. No GitHub credentials are required. Commit the resulting `bun.lock`.
 
 The generator copies `.env.example` to `.env`. Run `cp .env.example .env` only if you just cloned the app and `.env` is missing. **Keep `FINE_SERVER_LISTEN_IP=127.0.0.1`** because the app has no authentication.
 

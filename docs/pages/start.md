@@ -12,12 +12,12 @@ SeemsFine is in development. This guide covers the [integrated revision and publ
 
 ## Install from a clean checkout
 
-Use a shell with Git, Bun and curl. The examples use Bash syntax and were checked with Bun 1.4.3 and curl 8.5.0. Bun supplies SQLite. You need access to the repository because the package is private.
+Use a shell with Git, Bun and curl. The examples use Bash syntax and were checked with Bun 1.4.3 and curl 8.5.0. Bun supplies SQLite. You can clone the public repository over HTTPS without GitHub credentials.
 
 From a directory where you can create a new checkout, run the following commands. If you already have one, start with `cd seemsfine` from its parent.
 
 ```bash
-git clone https://github.com/sp4rks/seemsfine.git
+git clone https://github.com/JustOverSpec/seemsfine.git
 cd seemsfine
 bun --version
 bun install --frozen-lockfile
