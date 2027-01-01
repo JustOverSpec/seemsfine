@@ -34,7 +34,7 @@ bun run new ../salon
 cd ../salon
 ```
 
-Both commands print the app’s `path`, `mode` and next `steps` as JSON. From the app directory, install dependencies, run the tests and start the server. `bun install` needs Git with HTTPS read access to `sp4rks/seemsfine` for the pinned framework revision.
+Both commands print the app’s `path`, `mode` and next `steps` as JSON. From the app directory, install dependencies, run the tests and start the server. `bun install` uses Git to fetch the pinned revision from the public `JustOverSpec/seemsfine` repository over HTTPS. No GitHub credentials are required.
 
 ```sh
 bun install

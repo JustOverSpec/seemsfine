@@ -50,7 +50,7 @@ For documentation-only changes, follow edited links and verify the affected comm
 
 ### Salon starter
 
-- `bun run check:templates` creates temporary Solo and Multi apps with `bun run new`, installs their dependencies and runs each app’s `bun run check`. It exercises the offline `describe` and `openapi` commands in both apps and local `tenant:create` and `tenant:list` in Multi, then removes the temporary apps. Installation needs Git HTTPS read access to `sp4rks/seemsfine` for the pinned revision.
+- `bun run check:templates` creates temporary Solo and Multi apps with `bun run new`, installs their dependencies and runs each app’s `bun run check`. It exercises the offline `describe` and `openapi` commands in both apps and local `tenant:create` and `tenant:list` in Multi, then removes the temporary apps. `bun install` uses Git to fetch the pinned revision from the public `JustOverSpec/seemsfine` repository over HTTPS. No GitHub credentials are required.
 - `bun run check:all` runs the framework’s `bun run check` first, then `bun run check:templates`. The documentation and CLI checks remain separate.
 
 The Biome spacing plugin (`spacing.ts`) and `check-templates.ts` belong in `scripts/framework/`. Keep `new.ts` and the scripts it ships in `scripts/application/`. The generator copies each selected script unchanged into the app’s `scripts/` directory. Use public SeemsFine exports and import the generated app through `#app`.
