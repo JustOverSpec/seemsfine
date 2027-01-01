@@ -2,6 +2,18 @@
 
 Read the [coding standards](CODING_STANDARDS.md) before designing, implementing or reviewing a change. For routine work, think through the steps privately and raise only choices that materially affect the result.
 
+[Report suspected vulnerabilities privately](SECURITY.md). Keep details out of public issues and pull requests.
+
+## Submit a pull request
+
+Work on a branch from `main`. Fork the repository if you don’t have write access. Keep one task per pull request (PR) and target `main`.
+
+Use a Conventional Commits title such as `fix(cli): preserve the selected tenant`. Explain the problem, what changes for users and how you [verified the change](#run-the-checks). Flag breaking changes and explain how to migrate.
+
+**Maintainers using Strict** must verify the full change, complete independent review and obtain Stephen’s explicit approval before staging. Then commit, push the branch and open the PR.
+
+For outside contributions, a maintainer must record approval on the PR. Once the relevant checks pass and review is complete, squash-merge the PR into one commit on `main` using the PR title. Deployment requires separate approval.
+
 ## Work through a real example
 
 Start with the developer’s problem. Show the simplest application code that solves it. What works by default? What must the developer declare or override? What must the framework guarantee?
@@ -68,4 +80,4 @@ For nontrivial changes, give one walkthrough in six parts. Group related functio
 5. **Complexity** — Show what you reused or removed and why any new file, abstraction or source of truth earns its place.
 6. **Evidence and open decisions** — Connect the requirements to test results. Report gaps and any unresolved tradeoffs.
 
-Batch related revisions where practical. In Strict, verify the revised change, complete independent review and obtain Stephen’s explicit approval before staging.
+Batch related revisions where practical. Repeat the [checks and approvals](#submit-a-pull-request) for the revised change.
