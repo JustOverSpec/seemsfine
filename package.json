@@ -50,9 +50,9 @@
     "check:all": "bun run check && bun run check:templates"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.6.0",
-    "hono": "4.13.18",
-    "zod": "4.6.7"
+    "@modelcontextprotocol/server": "*",
+    "hono": "*",
+    "zod": "*"
   },
   "peerDependencies": {
     "@logtape/logtape": "^2.4.3",
@@ -75,13 +75,13 @@
     }
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.12",
-    "@biomejs/runtime": "2.6.12",
-    "@logtape/logtape": "2.4.3",
-    "@types/bun": "1.4.3",
-    "evlog": "2.41.0",
-    "pino": "10.4.0",
-    "pino-pretty": "13.2.0",
-    "typescript": "7.0.2"
+    "@biomejs/biome": "*",
+    "@biomejs/runtime": "*",
+    "@logtape/logtape": "*",
+    "@types/bun": "*",
+    "evlog": "*",
+    "pino": "*",
+    "pino-pretty": "*",
+    "typescript": "*"
   }
 }
