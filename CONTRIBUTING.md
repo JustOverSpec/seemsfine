@@ -70,6 +70,10 @@ To reproduce the GitHub Actions checks locally, keep Bun on your path and run th
 | Rust CLI | `cli/` | `cargo fmt --check`, `cargo build --locked` then `cargo test --locked` |
 | Documentation | `docs/` | `bun install --frozen-lockfile` then `bun run check` with [Chrome or Chromium](docs/README.md#edit-and-check-the-documentation) |
 
+### Spanner benchmark
+
+Keep local benchmark orchestration and reporting in [benchmark/](benchmark/README.md) and the shared task, scenario instructions and independent browser checks in [benchmark/spanner/](benchmark/spanner/). Framework and application code must not import the runner. Cover runner behavior in `tests/benchmark/` and follow the [evaluator check](benchmark/README.md#check-the-evaluator) for browser changes. Live runs consume account usage and stay outside CI.
+
 ### Salon starter
 
 - `bun run check:templates` creates temporary Solo and Multi apps with `bun run new`, installs their dependencies and runs each app’s `bun run check`. It exercises the offline `describe` and `openapi` commands in both apps and local `tenant:create` and `tenant:list` in Multi, then removes the temporary apps. `bun install` uses Git to fetch the pinned revision from the public `JustOverSpec/seemsfine` repository over HTTPS. No GitHub credentials are required.

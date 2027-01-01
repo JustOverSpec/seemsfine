@@ -38,6 +38,7 @@
     "#web": "./src/web/index.ts"
   },
   "scripts": {
+    "benchmark": "bun benchmark/run.ts",
     "new": "bun scripts/application/new.ts",
     "dev": "bun --watch examples/01-hello-world.ts",
     "start": "bun examples/01-hello-world.ts",
@@ -82,6 +83,7 @@
     "evlog": "*",
     "pino": "*",
     "pino-pretty": "*",
+    "playwright": "*",
     "typescript": "*"
   }
 }

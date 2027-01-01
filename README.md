@@ -593,6 +593,8 @@ Especially when the person making the decision is a language model with three hu
 
 Start with [Contributing to SeemsFine](CONTRIBUTING.md) for how to propose, build, test and review a change. The [coding standards](CODING_STANDARDS.md) cover SeemsFine's conventions.
 
+Use the [Spanner benchmark](benchmark/README.md) to compare Codex building the same app with and without SeemsFine and Smidge.
+
 ## Is it production-ready?
 
 Still in development.
