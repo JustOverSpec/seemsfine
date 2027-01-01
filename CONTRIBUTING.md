@@ -91,3 +91,12 @@ For nontrivial changes, give one walkthrough in six parts. Group related functio
 6. **Evidence and open decisions** — Connect the requirements to test results. Report gaps and any unresolved tradeoffs.
 
 Batch related revisions where practical. Repeat the [checks and approvals](#submit-a-pull-request) for the revised change.
+
+## Prepare a release
+
+Keep patch releases backward compatible. During 0.x, put breaking changes in a minor release and include migration steps in the [changelog](CHANGELOG.md).
+
+1. Align the framework and CLI versions in `package.json` and `cli/Cargo.toml`. Update the lockfiles and apply the [dependency pins](#run-the-checks). Merge through the [PR workflow](#submit-a-pull-request) and wait for CI to pass on `main`.
+2. In a release PR, pin the [salon starter](examples/salon/package.template.json) to that public, tested commit’s full SHA. Move the highlights from Unreleased under the version heading. Run all three [local checks](#run-the-checks).
+3. After the release PR merges and CI passes, [build the CLI](README.md#call-the-salon-api-from-the-command-line) from that exact merge commit. With empty caches and no GitHub credentials, use the binary to [generate both Solo and Multi apps](README.md#start-a-salon-app). In each app, run `bun install` and `bun run check`. Confirm the lockfile resolves the intended framework commit.
+4. Draft the GitHub Release with the changelog highlights, installation steps, known limits and [authentication guidance](README.md#before-you-deploy-or-upgrade). Generate and review the PR list using the [release categories](.github/release.yml). With Stephen’s explicit release approval, tag the verified merge commit as `vX.Y.Z` and publish the release manually.
