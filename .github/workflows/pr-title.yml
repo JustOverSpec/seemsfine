@@ -1,0 +1,24 @@
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the Conventional Commits title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: python3 {0}
+        run: |
+          import os
+          import re
+
+          pattern = r"(build|chore|ci|deps|docs|feat|fix|perf|refactor|revert|style|test)(\([^()\s]+\))?!?: \S[^\r\n]*"
+          if not re.fullmatch(pattern, os.environ["PR_TITLE"]):
+              raise SystemExit("Use a Conventional Commits title, e.g. fix(cli): preserve the selected tenant")

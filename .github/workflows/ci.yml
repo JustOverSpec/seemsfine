@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  framework:
+    name: Framework and starters
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &bun
+        name: Install Bun 1.4.3
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO --retry 3 https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-linux-x64.zip
+          echo '3e730528d89775f03f87f05c06787c4df4099d0a37f3f252e7b829cb23816e18  bun-linux-x64.zip' | sha256sum -c -
+          unzip -q bun-linux-x64.zip
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
+      - run: bun install --frozen-lockfile
+      - run: bun run check:all
+
+  cli:
+    name: Rust CLI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - *checkout
+      - *bun
+      - run: cargo fmt --check
+      - run: cargo build --locked
+      - run: cargo test --locked
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - *checkout
+      - *bun
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+        env:
+          CHROME_BIN: /usr/bin/google-chrome

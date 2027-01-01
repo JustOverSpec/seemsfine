@@ -155,7 +155,10 @@ fn adds_an_offline_studio_guide_to_a_solo_salon() {
     assert!(ui.join("README.md").is_file());
     assert!(ui.join("AGENTS.md").is_file());
     assert!(ui.join("main.tsx").is_file());
-    assert!(ui.join("vendor/sparks-studiov2-0.2.0-6988e0f4.tgz").is_file());
+    assert!(
+        ui.join("vendor/sparks-studiov2-0.2.0-6988e0f4.tgz")
+            .is_file()
+    );
     assert_eq!(fs::read(app.join("package.json")).unwrap(), package);
 }
 
