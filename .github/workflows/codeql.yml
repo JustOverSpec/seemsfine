@@ -6,26 +6,29 @@ on:
     - cron: "37 4 * * 3"
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
 permissions: {}
 
 jobs:
   analyze:
-    # Enable only after disabling default setup, which blocks advanced CodeQL uploads.
+    # Fork PRs can lack repository variables. Enable this workflow in Actions only after
+    # disabling default setup, which blocks advanced CodeQL uploads.
     if: >-
       github.repository == 'JustOverSpec/seemsfine' &&
-      github.ref == 'refs/heads/main' &&
-      github.ref_protected &&
-      vars.SEEMSFINE_ADVANCED_CODEQL == 'true'
+      (github.event_name == 'pull_request' ||
+       (github.ref == 'refs/heads/main' && github.ref_protected))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      # GitHub accepts pull_request uploads even with a read-only fork token.
       security-events: write
     name: Analyze (${{ matrix.language }})
     strategy:
       fail-fast: false
       matrix:
-        language: [javascript-typescript, rust]
+        language: [actions, javascript-typescript, rust]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
