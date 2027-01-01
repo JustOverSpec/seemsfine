@@ -9,20 +9,20 @@
     "test": "bun run build && bun tests/browser.ts"
   },
   "dependencies": {
-    "@scalar/api-reference-react": "0.9.107",
+    "@scalar/api-reference-react": "*",
     "@sparks/studiov2": "file:vendor/sparks-studiov2-0.2.0-6988e0f4.tgz",
-    "react": "19",
-    "react-dom": "19",
-    "zod": "4.6.7"
+    "react": "*",
+    "react-dom": "*",
+    "zod": "*"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.12",
-    "@types/bun": "1.4.3",
-    "@types/react": "19",
-    "@types/react-dom": "19",
-    "playwright": "1.63.0",
-    "shiki": "4.8.3",
-    "typescript": "7.0.2",
-    "vite": "8.4.4"
+    "@biomejs/biome": "*",
+    "@types/bun": "*",
+    "@types/react": "*",
+    "@types/react-dom": "*",
+    "playwright": "*",
+    "shiki": "*",
+    "typescript": "*",
+    "vite": "*"
   }
 }

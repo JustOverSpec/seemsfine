@@ -72,6 +72,6 @@ console.log(await (await app.request('/')).text())
 
 ## Request IDs and host lookup
 
-The pinned Hono middleware accepts a nonempty `X-Request-Id` up to 255 characters containing ASCII letters, digits, underscore, hyphen or `=`. Otherwise it generates a UUID. Treat IDs as correlation data. They prove neither identity nor uniqueness.
+Hono’s request ID middleware accepts a nonempty `X-Request-Id` up to 255 characters containing ASCII letters, digits, underscore, hyphen or `=`. Otherwise it generates a UUID. Treat IDs as correlation data. They prove neither identity nor uniqueness.
 
 `domain()` parses the request URL. An unparseable URL raises HTTP 400. An unknown, ambiguous or invalid registration returns 404. The deployment host continues with no tenant. Replacing the selected tenant on `c` breaks the identity check and scoped collection access returns 403. Use a [controller](?page=controllers) to derive scope instead of accepting an owner ID from a client.
