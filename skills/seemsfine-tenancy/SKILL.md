@@ -5,6 +5,8 @@ description: Choose Solo or Multi in SeemsFine, register tenants over HTTP, rout
 
 # Select the data owner
 
+If you need implementation details, use the SeemsFine developer MCP `get` tool directly for `tenancy`. Request `section: "example"` for runnable code. Skip lookups for known details. Without MCP, use `docs/pages/tenants.md` and `mcp/examples/tenancy.ts` in the installed `seemsfine` package before inspecting framework internals.
+
 Choose the mode before `app.describe()` or `app.open()`. Settings persist across restarts in the same Bun process.
 
 - **Solo** (default) serves one owner on any hostname. Skip registration. `c.var.tenant` is undefined.
@@ -12,23 +14,7 @@ Choose the mode before `app.describe()` or `app.open()`. Settings persist across
 
 ## Register a local tenant
 
-For a fresh Bun process set `FINE_DEPLOYMENT_MODE=MULTI`, `FINE_DEPLOYMENT_DOMAIN=example.com` and `FINE_SQLITE_PATH=:memory:`. Register app collections and actions before opening. With the app open, make these in-process requests.
-
-```ts
-const registration = await app.request('http://deployment.example.com/tenants', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ name: 'North', domain: 'north.example.com' }),
-})
-
-if (registration.status !== 201) throw new Error(await registration.text())
-
-const current = await app.request('http://north.example.com/tenant')
-
-console.log(current.status, await current.json())
-```
-
-Expect 200 and the registered tenant in `data`. Close the local app in `finally`. Use one lowercase label below the base domain. Reserve `deployment` for GET and POST on `/tenants` and `docs` for the default `/openapi.json`. Use tenant hosts for application routes and GET, PATCH or DELETE on singular `/tenant`. Unknown hosts return 404.
+Set `FINE_DEPLOYMENT_MODE=MULTI` and `FINE_DEPLOYMENT_DOMAIN`. Register with a name and domain on the deployment host and verify the registration on its own host. Use one lowercase label below the base domain. Reserve `deployment` for GET and POST on `/tenants` and `docs` for the default `/openapi.json`. Use tenant hosts for application routes and GET, PATCH or DELETE on singular `/tenant`. Unknown hosts return 404.
 
 ## Route MCP calls
 
