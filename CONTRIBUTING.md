@@ -51,7 +51,7 @@ Both the implementer and the independent reviewer should check the agreed behavi
 
 During development, use `*` for direct Bun registry dependencies and dev dependencies so `bun update` can pick up major releases. Commit the refreshed lockfiles. Before releasing 0.1.0, pin those dependencies to the tested versions in the framework, docs, salon starter and Studio template.
 
-For every code change, run both commands from the repository root with Bun installed.
+For every code change or change to GitHub repository configuration, run both commands from the repository root with Bun installed.
 
 ```sh
 bun install --frozen-lockfile
