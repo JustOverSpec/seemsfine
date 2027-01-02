@@ -70,6 +70,10 @@ To reproduce the GitHub Actions checks locally, keep Bun on your path and run th
 | Rust CLI | `cli/` | `cargo fmt --check`, `cargo build --locked` then `cargo test --locked` |
 | Documentation | `docs/` | `bun install --frozen-lockfile` then `bun run check` with [Chrome or Chromium](docs/README.md#edit-and-check-the-documentation) |
 
+### Developer MCP
+
+Run `bun run check:catalogue` when changing the developer catalogue, its examples or package contents. It packs the working tree, installs the tarball and consumer dependencies in a temporary directory, and uses the installed stdio command to fetch every topic’s example. It typechecks and runs each distinct example in a fresh Bun process. The install may need registry access.
+
 ### Salon starter
 
 - `bun run check:templates` creates temporary Solo and Multi apps with `bun run new`, installs their dependencies and runs each app’s `bun run check`. It exercises the offline `describe` and `openapi` commands in both apps and local `tenant:create` and `tenant:list` in Multi, then removes the temporary apps. `bun install` uses Git to fetch the pinned revision from the public `JustOverSpec/seemsfine` repository over HTTPS. No GitHub credentials are required.

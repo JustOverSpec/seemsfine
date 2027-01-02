@@ -144,6 +144,12 @@ Give your agent the skill that fits the job.
 
 Ask your agent to read the relevant `SKILL.md` directly or copy its directory into the project skills folder your coding tool uses. Neither approach requires a global install.
 
+### Look up framework APIs offline
+
+Connect your coding agent to the [developer MCP catalogue](docs/pages/skills.md#developer-mcp-catalogue) over stdio. Before creating an app, run `bun run dev:mcp` in an installed framework checkout. For an existing app, configure its own `node_modules/.bin/seemsfine-dev-mcp` as the command to match the installed package. Neither needs a running app, a database or a network connection.
+
+Ask for `get({ topic: "controllers" })` to see the public imports and signatures. Add `section: "example"` for runnable TypeScript or `section: "docs"` for the relevant guide section. Use `search` only when the topic is unclear. The separate [application MCP endpoint](#expose-mcp-tools) calls a running app over HTTP.
+
 ## A perfectly reasonable way to build an app
 
 Imagine starting with this.

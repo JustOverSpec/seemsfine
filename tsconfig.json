@@ -13,5 +13,5 @@
     "noImplicitOverride": true,
     "types": ["bun"]
   },
-  "include": ["src", "examples", "tests", "scripts"]
+  "include": ["src", "examples", "mcp", "tests", "scripts"]
 }

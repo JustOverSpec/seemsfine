@@ -15,6 +15,31 @@ In the [framework checkout](?page=start#install-from-a-clean-checkout), ask the 
 
 For an empty project, [generate a starter](?page=starters) first. For agents that only have the guide, provide `llms.txt` at the guide root. It links to the Markdown articles and the Orders OpenAPI document. To let a client call a running application, review [MCP tools and access](?page=mcp) separately.
 
+## Developer MCP catalogue
+
+Use this local, read-only stdio server for framework references. It runs without an application, database or network service. The separate [HTTP MCP endpoint](?page=mcp) runs the application's tools.
+
+Before creating an app, install the framework checkout's dependencies with `bun install --frozen-lockfile`. Run `bun run dev:mcp` there or point your client directly at its entry point. For clients with an `mcpServers` setting, replace the path below with your absolute checkout path.
+
+```json
+{
+  "mcpServers": {
+    "seemsfine-dev": {
+      "command": "bun",
+      "args": ["/absolute/path/to/seemsfine/mcp/index.ts"]
+    }
+  }
+}
+```
+
+For an existing app, set the command to the absolute path of its `node_modules/.bin/seemsfine-dev-mcp` and omit `args`. This keeps the guide and examples with the installed framework. Restart the client after upgrades. The server reports the package version plus a fingerprint of the framework source to distinguish private builds.
+
+- Skip lookup when you already know the answer. For a known topic, call `get` directly with `{"topic":"relationships"}` for imports and signatures.
+- Request `{"topic":"relationships","section":"docs"}` for the guide or `{"topic":"relationships","section":"example"}` for runnable TypeScript. Save the latter as `example.ts` in a project with `seemsfine`, `zod` and `@logtape/logtape` installed and run `bun example.ts`.
+- Unsure of the topic? Call `search` with `{"query":"foreign key"}` or omit the query for the topic index.
+
+Without MCP, read the relevant guide page and the scripts under `mcp/examples/` in the matching SeemsFine package. Framework contributors can verify the packed examples with `bun run check:catalogue`, which installs dependencies in a temporary project.
+
 ## Check a booking rule
 
 The Solo and Multi starters share the salon in `examples/salon/src/app.ts`. Try this request from the framework checkout.

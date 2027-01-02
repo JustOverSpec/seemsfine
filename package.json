@@ -4,7 +4,21 @@
   "private": true,
   "type": "module",
   "files": [
-    "src"
+    "src",
+    "mcp",
+    "docs/pages/actions.md",
+    "docs/pages/collections.md",
+    "docs/pages/configuration.md",
+    "docs/pages/controllers.md",
+    "docs/pages/errors.md",
+    "docs/pages/http.md",
+    "docs/pages/models.md",
+    "docs/pages/openapi.md",
+    "docs/pages/packages.md",
+    "docs/pages/server.md",
+    "docs/pages/skills.md",
+    "docs/pages/tenants.md",
+    "docs/pages/testing.md"
   ],
   "exports": {
     ".": "./src/server/index.ts",
@@ -47,7 +61,9 @@
     "format": "biome format --write .",
     "check": "tsc --noEmit && biome check . && bun test",
     "check:templates": "bun scripts/framework/check-templates.ts",
-    "check:all": "bun run check && bun run check:templates"
+    "check:all": "bun run check && bun run check:templates",
+    "check:catalogue": "bun test ./tests/mcp/consumer.integration.ts",
+    "dev:mcp": "bun mcp/index.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "*",
@@ -83,5 +99,8 @@
     "pino": "*",
     "pino-pretty": "*",
     "typescript": "*"
+  },
+  "bin": {
+    "seemsfine-dev-mcp": "./mcp/index.ts"
   }
 }
